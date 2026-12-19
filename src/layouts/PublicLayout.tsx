@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
 import {
   Bell,
   Briefcase,
@@ -23,6 +25,13 @@ import { Avatar, Button } from '../components/ui';
 import { CookieBanner, JobzNextGuideWidget } from '../components/CookieAndGuide';
 
 export function PublicLayout() {
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const lenis = new Lenis({ autoRaf: true });
+    return () => lenis.destroy();
+  }, []);
+
   const { t, lang, toggleLang } = useI18n();
   const {
     user,

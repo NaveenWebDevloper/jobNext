@@ -96,6 +96,7 @@ Each staff role dynamically restricts the Admin sidebar and permissions:
 - **Employer Landing, Pricing, Help & Trust Pages:** `/for-employers`, `/pricing`, `/help` (searchable FAQ), `/contact`, `/grievance`, `/report`, `/about`, `/fraud-alert`, `/trust-safety`, `/privacy`, `/terms`, `/refund-policy`, and `/summons`.
 - **Official Support Emails Displayed:** `jobs@jobznext.com`, `careers@jobznext.com`, `recruiters@jobznext.com`, `support@jobznext.com`, `contact@jobznext.com`.
 - **Accessibility & Performance Features:**
+  - **Smooth Scrolling:** Lenis is enabled on public and discovery pages only, and is disabled for users who prefer reduced motion.
   - **Low-Bandwidth Lite Mode** toggle (reduces visual illustrations for rural/2G-3G networks).
   - **Floating JobzNext Guide Assistant** (English & Telugu career helper widget).
   - **Privacy & Cookie Preference Banner** (DPDP Act aligned).
