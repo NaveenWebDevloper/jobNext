@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Button, Card, Chip, EmptyState, Modal, Select, Skeleton } from '../components/ui';
 import { JobCard } from '../components/cards/DomainCards';
+import { PublicMotionItem } from '../components/PublicMotionItem';
 
 export function JobsPage() {
   const { lang } = useI18n();
@@ -416,8 +417,8 @@ export function JobsPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {jobs.map((job) => (
-                  <div key={job.id} className="space-y-1.5">
+                {jobs.map((job, index) => (
+                  <PublicMotionItem key={job.id} index={index} className="space-y-1.5">
                     <JobCard
                       job={job}
                       saved={user?.savedJobIds?.includes(job.id)}
@@ -433,7 +434,7 @@ export function JobsPage() {
                         {compareIds.includes(job.id) ? '✓ Added to compare' : '+ Compare'}
                       </button>
                     </div>
-                  </div>
+                  </PublicMotionItem>
                 ))}
               </div>
 
