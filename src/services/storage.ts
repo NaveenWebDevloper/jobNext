@@ -127,6 +127,12 @@ export function loadDb(): JobzNextDatabase {
       saveDb(seed);
       return seed;
     }
+    const existingIds = new Set((parsed.users || []).map((u) => u.id));
+    const missingSeedUsers = SEED_USERS.filter((su) => !existingIds.has(su.id));
+    if (missingSeedUsers.length > 0) {
+      parsed.users = [...(parsed.users || []), ...missingSeedUsers];
+      saveDb(parsed);
+    }
     return parsed;
   } catch {
     return buildSeedDb();

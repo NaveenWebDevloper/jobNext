@@ -23,12 +23,13 @@ Regional multi-sector job portal focused on **Andhra Pradesh (26 districts)** an
    npm run build && npm start
    ```
 
-## Demo Logins (1-Click on `/login` and `/admin/login`)
+## Default Users & Demo Logins (1-Click on `/login` and `/admin/login`)
 
-- **Job Seeker:** `karthik.seeker@jobznext.com` (Mobile OTP demo code: `123456`)
-- **Employer:** `hr@deccantechlabs.jobznext.com` (Verified AP/TS employer)
-- **Admin Sub-Roles (`/admin/login`, mandatory 2FA demo code `654321`):**
-  - `super_admin@jobznext.com`
+- **Job Seeker:** `karthik.seeker@jobznext.com` (alias: `seeker@jobznext.com`, Mobile: `+91 90000 11223`, Password: `demo1234`, OTP: `123456`)
+- **Employer / Job Poster:** `hr@deccantechlabs.jobznext.com` (alias: `employer@jobznext.com`, Mobile: `+91 90000 22334`, Password: `demo1234`, OTP: `123456`)
+- **Staffing Agency Job Poster:** `poster@jobznext.com` (alias: `jobposter@jobznext.com`, Mobile: `+91 90000 22445`, Password: `demo1234`, OTP: `123456`)
+- **Super Admin (`/admin/login`, mandatory 2FA `654321`):** `super_admin@jobznext.com` (alias: `admin@jobznext.com`, Mobile: `+91 90000 33000`, Password: `admin1234`)
+- **Other Admin Sub-Roles (`/admin/login`, mandatory 2FA `654321`):**
   - `moderator@jobznext.com`
   - `content_editor@jobznext.com`
   - `support_agent@jobznext.com`

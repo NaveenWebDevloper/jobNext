@@ -797,6 +797,25 @@ export const SEED_USERS: User[] = [
       { id: 'esess-1', device: 'Chrome on MacBook', location: 'Hyderabad, TS', lastActiveAt: '2026-12-19T09:45:00Z', current: true },
     ],
   },
+  {
+    id: 'user-agency-1',
+    name: 'Krishnaiah G (Job Poster / Staffing)',
+    email: 'poster@jobznext.com',
+    phone: '+91 90000 22445',
+    role: 'agency',
+    employerTeamRole: 'recruiter',
+    companyId: 'comp-2',
+    avatarInitials: 'KG',
+    avatarColor: '#D97706',
+    emailVerified: true,
+    twoFactorEnabled: false,
+    blocked: false,
+    createdAt: '2026-07-15T09:00:00Z',
+    consent: { termsAcceptedAt: '2026-07-15T09:00:00Z', privacyAcceptedAt: '2026-07-15T09:00:00Z', marketingOptIn: false },
+    sessions: [
+      { id: 'asess-agency-1', device: 'Edge on Windows Desktop', location: 'Visakhapatnam, AP', lastActiveAt: '2026-12-19T09:30:00Z', current: true },
+    ],
+  },
   ...(['super_admin', 'moderator', 'content_editor', 'support_agent', 'finance', 'sales_manager'] as AdminSubRole[]).map(
     (subRole, idx): User => ({
       id: `user-admin-${subRole}`,
@@ -825,6 +844,45 @@ export const SEED_USERS: User[] = [
     })
   ),
 ];
+
+export const DEFAULT_LOGIN_ACCOUNTS = [
+  {
+    roleLabel: 'Job Seeker',
+    name: 'Karthikeya Varma',
+    email: 'karthik.seeker@jobznext.com',
+    aliasEmail: 'seeker@jobznext.com',
+    phone: '+91 90000 11223',
+    password: 'demo1234',
+    otpOr2Fa: 'OTP: 123456',
+  },
+  {
+    roleLabel: 'Employer / Job Poster',
+    name: 'Sailaja Rao (Deccan TechLabs)',
+    email: 'hr@deccantechlabs.jobznext.com',
+    aliasEmail: 'employer@jobznext.com',
+    phone: '+91 90000 22334',
+    password: 'demo1234',
+    otpOr2Fa: 'OTP: 123456',
+  },
+  {
+    roleLabel: 'Staffing Job Poster',
+    name: 'Krishnaiah G (Godavari Capital)',
+    email: 'poster@jobznext.com',
+    aliasEmail: 'jobposter@jobznext.com',
+    phone: '+91 90000 22445',
+    password: 'demo1234',
+    otpOr2Fa: 'OTP: 123456',
+  },
+  {
+    roleLabel: 'Super Admin',
+    name: 'Prabhakar Reddy',
+    email: 'super_admin@jobznext.com',
+    aliasEmail: 'admin@jobznext.com',
+    phone: '+91 90000 33000',
+    password: 'admin1234',
+    otpOr2Fa: '2FA: 654321',
+  },
+] as const;
 
 export function generateSeedApplications(): Application[] {
   const now = Date.now();

@@ -230,10 +230,19 @@ export const authService = {
       if (!email.includes('@') || password.length < 4) {
         throw new Error('Please enter a valid email and password (min 4 chars).');
       }
+      const emailAliases: Record<string, string> = {
+        'seeker@jobznext.com': 'karthik.seeker@jobznext.com',
+        'jobseeker@jobznext.com': 'karthik.seeker@jobznext.com',
+        'employer@jobznext.com': 'hr@deccantechlabs.jobznext.com',
+        'jobposter@jobznext.com': 'poster@jobznext.com',
+        'admin@jobznext.com': 'super_admin@jobznext.com',
+      };
+      const normalized = email.trim().toLowerCase();
+      const targetEmail = emailAliases[normalized] || normalized;
       const db = loadDb();
-      const user = db.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+      const user = db.users.find((u) => u.email.toLowerCase() === targetEmail);
       if (!user) {
-        throw new Error('No account found with that email. Try OTP or Demo Login.');
+        throw new Error('No account found with that email. Try OTP or a default account.');
       }
       if (user.blocked) {
         throw new Error(`Account blocked: ${user.blockedReason || 'Contact support@jobznext.com'}`);

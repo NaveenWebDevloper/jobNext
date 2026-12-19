@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, KeyRound, Lock, Mail, Phone, ShieldCheck, UserCheck } from 'lucide-react';
 import { authService } from '../services/api';
+import { DEFAULT_LOGIN_ACCOUNTS } from '../data/seedData';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Button, Card, Input } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
@@ -101,7 +102,9 @@ export function AuthPage() {
       const user = await authService.loginWithEmail(email, password);
       await refreshSession();
       showToast(`Signed in as ${user.name}`, 'success');
-      navigate(user.role === 'admin' ? '/admin' : user.role === 'employer' ? '/employer' : '/dashboard');
+      navigate(
+        user.role === 'admin' ? '/admin' : user.role === 'employer' || user.role === 'agency' ? '/employer' : '/dashboard'
+      );
     } catch (err) {
       setFailedAttempts((f) => f + 1);
       setErrorMsg(err instanceof Error ? err.message : 'Sign in failed');
@@ -110,11 +113,22 @@ export function AuthPage() {
     }
   };
 
-  const handleOneClickDemo = async (role: 'jobseeker' | 'employer' | 'admin') => {
+  const handleRoleChoiceChange = (choice: 'jobseeker' | 'employer') => {
+    setRoleChoice(choice);
+    if (choice === 'employer') {
+      setPhone('+91 90000 22334');
+      setEmail('hr@deccantechlabs.jobznext.com');
+    } else {
+      setPhone('+91 90000 11223');
+      setEmail('karthik.seeker@jobznext.com');
+    }
+  };
+
+  const handleOneClickDemo = async (role: 'jobseeker' | 'employer' | 'agency' | 'admin') => {
     setLoading(true);
     try {
       const u = await demoLogin(role);
-      navigate(u.role === 'admin' ? '/admin' : u.role === 'employer' ? '/employer' : '/dashboard');
+      navigate(u.role === 'admin' ? '/admin' : u.role === 'employer' || u.role === 'agency' ? '/employer' : '/dashboard');
     } finally {
       setLoading(false);
     }
@@ -138,7 +152,7 @@ export function AuthPage() {
               <KeyRound className="h-4 w-4 text-[var(--primary)]" />
               Instant 1-Click Demo Access
             </p>
-            <p className="text-xs text-[var(--muted)]">Explore every panel immediately with pre-seeded data:</p>
+            <p className="text-xs text-[var(--muted)]">Explore every panel immediately with pre-seeded default users:</p>
             <div className="space-y-2">
               <Button className="w-full justify-start" size="sm" onClick={() => handleOneClickDemo('jobseeker')} disabled={loading}>
                 <UserCheck className="h-4 w-4" />
@@ -146,7 +160,11 @@ export function AuthPage() {
               </Button>
               <Button variant="outline" className="w-full justify-start" size="sm" onClick={() => handleOneClickDemo('employer')} disabled={loading}>
                 <Building2 className="h-4 w-4" />
-                Login as Employer (Deccan TechLabs)
+                Login as Employer / Job Poster (Deccan TechLabs)
+              </Button>
+              <Button variant="outline" className="w-full justify-start" size="sm" onClick={() => handleOneClickDemo('agency')} disabled={loading}>
+                <Building2 className="h-4 w-4" />
+                Login as Staffing Job Poster (Godavari Capital)
               </Button>
               <Button variant="soft" className="w-full justify-start" size="sm" onClick={() => handleOneClickDemo('admin')} disabled={loading}>
                 <ShieldCheck className="h-4 w-4" />
@@ -155,6 +173,31 @@ export function AuthPage() {
               <Link to="/admin/login" className="block text-center text-xs font-semibold text-[var(--primary)] hover:underline pt-1">
                 Explore all 6 Admin sub-roles →
               </Link>
+            </div>
+
+            <div className="border-t border-[var(--border)] pt-3 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                Default Credentials (Email / Password / OTP)
+              </p>
+              <div className="space-y-1.5 text-[11px]">
+                {DEFAULT_LOGIN_ACCOUNTS.map((acc) => (
+                  <div
+                    key={acc.email}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 px-2.5 py-2 flex flex-col gap-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[var(--text)]">{acc.roleLabel}</span>
+                      <span className="font-mono text-[10px] text-[var(--primary)]">{acc.otpOr2Fa}</span>
+                    </div>
+                    <p className="font-mono text-[10px] text-[var(--text)] break-all">
+                      {acc.email} (or {acc.aliasEmail})
+                    </p>
+                    <p className="text-[10px] text-[var(--muted)]">
+                      Phone: {acc.phone} · Pass: <span className="font-mono">{acc.password}</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </Card>
 
@@ -201,7 +244,7 @@ export function AuthPage() {
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setRoleChoice('jobseeker')}
+                onClick={() => handleRoleChoiceChange('jobseeker')}
                 className={`rounded-xl border p-3 text-left text-xs transition-all cursor-pointer ${
                   roleChoice === 'jobseeker'
                     ? 'border-[var(--primary)] bg-[var(--primary-soft)] font-bold text-[var(--primary)]'
@@ -212,14 +255,14 @@ export function AuthPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setRoleChoice('employer')}
+                onClick={() => handleRoleChoiceChange('employer')}
                 className={`rounded-xl border p-3 text-left text-xs transition-all cursor-pointer ${
                   roleChoice === 'employer'
                     ? 'border-[var(--primary)] bg-[var(--primary-soft)] font-bold text-[var(--primary)]'
                     : 'border-[var(--border)] text-[var(--text)]'
                 }`}
               >
-                Hiring talent (Employer)
+                Hiring talent (Employer / Job Poster)
               </button>
             </div>
           </div>
