@@ -1,0 +1,6 @@
+{
+  "name": "JobzNext",
+  "description": "Multi-sector job portal for Andhra Pradesh and Telangana in Telugu and English. Connecting Talent. Creating Opportunities. Empowering Careers.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

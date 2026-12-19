@@ -1,0 +1,287 @@
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { I18nProvider } from './i18n';
+import { AppProvider } from './store/AppContext';
+import { ToastContainer, Skeleton } from './components/ui';
+import { RoleGuard } from './components/RouteGuards';
+import { PublicLayout } from './layouts/PublicLayout';
+import { EmployerLayout, SeekerDashboardLayout } from './layouts/DashboardLayout';
+import { AdminLayout } from './layouts/AdminLayout';
+
+import { HomePage } from './pages/HomePage';
+import { JobsPage } from './pages/JobsPage';
+import { JobDetailPage } from './pages/JobDetailPage';
+import { AuthPage } from './pages/AuthPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import {
+  BlogPage,
+  CompaniesDirectoryPage,
+  CompanyDetailPage,
+  GovtJobsPage,
+  OverseasJobsPage,
+  WalkInsPage,
+} from './pages/PublicContentPages';
+import {
+  ContactAndReportPage,
+  ForEmployersLandingPage,
+  HelpCentrePage,
+  PricingPage,
+  SeoLandingPage,
+  TrustLegalPage,
+} from './pages/TrustAndSeoPages';
+
+const PreparePage = lazy(() => import('./pages/PreparePage').then((m) => ({ default: m.PreparePage })));
+const SeekerHomePage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerHomePage })));
+const SeekerApplicationsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerApplicationsPage })));
+const SeekerSavedJobsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerSavedJobsPage })));
+const SeekerAlertsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerAlertsPage })));
+const SeekerMessagesPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerMessagesPage })));
+const SeekerSettingsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerSettingsPage })));
+const ProfileResumePage = lazy(() => import('./pages/seeker/ProfileResumePage').then((m) => ({ default: m.ProfileResumePage })));
+
+const EmployerDashboardPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerDashboardPage })));
+const EmployerPostJobPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerPostJobPage })));
+const EmployerJobsPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerJobsPage })));
+const EmployerCandidatesPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerCandidatesPage })));
+const EmployerFindCandidatesPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerFindCandidatesPage })));
+const EmployerInterviewsPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerInterviewsPage })));
+const EmployerBillingPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerBillingPage })));
+const EmployerCompanyTeamPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerCompanyTeamPage })));
+
+const AdminDashboardPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminDashboardPage })));
+const AdminVerificationPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminVerificationPage })));
+const AdminModerationPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminModerationPage })));
+const AdminUsersPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminUsersPage })));
+const AdminContentCmsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminContentCmsPage })));
+const AdminMastersPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminMastersPage })));
+const AdminPaymentsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminPaymentsPage })));
+const AdminSupportPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminSupportPage })));
+const AdminSettingsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminSettingsPage })));
+
+function RouteFallback() {
+  return (
+    <div className="mx-auto max-w-5xl p-8 space-y-4">
+      <Skeleton className="h-10 w-64" />
+      <Skeleton className="h-56 w-full" />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <I18nProvider>
+      <AppProvider>
+        <BrowserRouter>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              {/* Public Site */}
+              <Route element={<PublicLayout />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/jobs" element={<JobsPage />} />
+                <Route path="/jobs/:id" element={<JobDetailPage />} />
+                <Route path="/login" element={<AuthPage />} />
+                <Route path="/walk-ins" element={<WalkInsPage />} />
+                <Route path="/govt-jobs" element={<GovtJobsPage />} />
+                <Route path="/overseas" element={<OverseasJobsPage />} />
+                <Route path="/companies" element={<CompaniesDirectoryPage />} />
+                <Route path="/companies/:id" element={<CompanyDetailPage />} />
+                <Route path="/prepare" element={<PreparePage />} />
+                <Route path="/blog" element={<BlogPage />} />
+                <Route path="/for-employers" element={<ForEmployersLandingPage />} />
+                <Route path="/pricing" element={<PricingPage />} />
+                <Route path="/help" element={<HelpCentrePage />} />
+                <Route path="/contact" element={<ContactAndReportPage />} />
+                <Route path="/grievance" element={<ContactAndReportPage defaultCategory="grievance" />} />
+                <Route path="/report" element={<ContactAndReportPage defaultCategory="fraud_report" />} />
+
+                {/* Programmatic SEO Landing Pages */}
+                <Route
+                  path="/jobs-in-hyderabad"
+                  element={
+                    <SeoLandingPage
+                      title="Latest Jobs in Hyderabad & Secunderabad"
+                      description="Explore verified IT, Pharma, BPO, Banking, and Blue-collar openings across HITEC City, Gachibowli, Madhapur, Uppal, and Secunderabad."
+                      district="Hyderabad"
+                    />
+                  }
+                />
+                <Route
+                  path="/software-jobs-in-vijayawada"
+                  element={
+                    <SeoLandingPage
+                      title="Software & IT Jobs in Vijayawada (NTR District)"
+                      description="Find React, Java, QA, and Support openings in Vijayawada, Gannavaram, and Mangalagiri IT parks."
+                      district="NTR (Vijayawada)"
+                      sector="it-software"
+                    />
+                  }
+                />
+                <Route
+                  path="/government-jobs-telangana"
+                  element={
+                    <SeoLandingPage
+                      title="Government & State Project Jobs in Telangana"
+                      description="Latest TSPSC, Railway, Banking, and State contract openings across all 33 Telangana districts."
+                      sector="government"
+                    />
+                  }
+                />
+                <Route
+                  path="/electrician-jobs-in-guntur"
+                  element={
+                    <SeoLandingPage
+                      title="Electrician, ITI & Technician Jobs in Guntur"
+                      description="Verified industrial electrician, CNC operator, and plant technician jobs in Guntur, Mangalagiri, and Tenali."
+                      district="Guntur"
+                      sector="skilled-unskilled"
+                    />
+                  }
+                />
+                <Route
+                  path="/10th-pass-jobs-in-andhra-pradesh"
+                  element={
+                    <SeoLandingPage
+                      title="10th Pass, ITI & Fresher Jobs in Andhra Pradesh"
+                      description="Entry-level delivery, warehouse, retail, manufacturing, and helper jobs across all 26 AP districts."
+                      fresher
+                    />
+                  }
+                />
+
+                {/* Trust & Legal Pages */}
+                <Route
+                  path="/about"
+                  element={
+                    <TrustLegalPage
+                      title="About JobzNext"
+                      isLegal={false}
+                      summary="JobzNext (jobznext.com) is built for Andhra Pradesh and Telangana — connecting freshers, ITI/Diploma trades, experienced professionals, women returning to work, and regional employers in Telugu and English."
+                    />
+                  }
+                />
+                <Route
+                  path="/fraud-alert"
+                  element={
+                    <TrustLegalPage
+                      title="Fraud Alert: Never Pay Money for a Job"
+                      isLegal={false}
+                      summary="JobzNext never authorizes recruiters, agencies, or third parties to demand registration fees, uniform charges, laptop security deposits, or interview fees from job seekers."
+                    />
+                  }
+                />
+                <Route
+                  path="/trust-safety"
+                  element={
+                    <TrustLegalPage
+                      title="Trust & Safety"
+                      isLegal={false}
+                      summary="Every employer goes through GSTIN/CIN/PAN verification. Unverified employers have contact details masked, and automated spam keyword filters flag suspicious fee demands."
+                    />
+                  }
+                />
+                <Route
+                  path="/privacy"
+                  element={
+                    <TrustLegalPage
+                      title="Privacy Policy (DPDP Act Aligned)"
+                      summary="This Privacy Policy explains how JobzNext collects, processes, and protects your profile, resume, and phone number with explicit consent controls."
+                    />
+                  }
+                />
+                <Route
+                  path="/terms"
+                  element={
+                    <TrustLegalPage
+                      title="Terms & Conditions & Employer Agreement"
+                      summary="By using JobzNext, employers agree never to charge job seekers any fee, and candidates agree to provide accurate profile and resume information."
+                    />
+                  }
+                />
+                <Route
+                  path="/refund-policy"
+                  element={
+                    <TrustLegalPage
+                      title="Refund & Credit Note Policy"
+                      summary="Unused employer plan credits or duplicate GST transactions are eligible for review and credit-note issuance within 7 business days."
+                    />
+                  }
+                />
+                <Route
+                  path="/summons"
+                  element={
+                    <TrustLegalPage
+                      title="Summons & Law Enforcement Notices"
+                      summary="Official legal notices and cyber-crime requests regarding fraudulent listings can be served to our nodal officer via contact@jobznext.com."
+                    />
+                  }
+                />
+              </Route>
+
+              {/* Job Seeker Dashboard (7 menu items) */}
+              <Route
+                path="/dashboard"
+                element={
+                  <RoleGuard allowedRoles={['jobseeker']}>
+                    <SeekerDashboardLayout />
+                  </RoleGuard>
+                }
+              >
+                <Route index element={<SeekerHomePage />} />
+                <Route path="applications" element={<SeekerApplicationsPage />} />
+                <Route path="saved" element={<SeekerSavedJobsPage />} />
+                <Route path="alerts" element={<SeekerAlertsPage />} />
+                <Route path="profile" element={<ProfileResumePage />} />
+                <Route path="messages" element={<SeekerMessagesPage />} />
+                <Route path="notifications" element={<SeekerMessagesPage />} />
+                <Route path="settings" element={<SeekerSettingsPage />} />
+              </Route>
+
+              {/* Employer Panel (8 menu items) */}
+              <Route
+                path="/employer"
+                element={
+                  <RoleGuard allowedRoles={['employer', 'agency']}>
+                    <EmployerLayout />
+                  </RoleGuard>
+                }
+              >
+                <Route index element={<EmployerDashboardPage />} />
+                <Route path="post-job" element={<EmployerPostJobPage />} />
+                <Route path="jobs" element={<EmployerJobsPage />} />
+                <Route path="candidates" element={<EmployerCandidatesPage />} />
+                <Route path="find-candidates" element={<EmployerFindCandidatesPage />} />
+                <Route path="interviews" element={<EmployerInterviewsPage />} />
+                <Route path="billing" element={<EmployerBillingPage />} />
+                <Route path="company" element={<EmployerCompanyTeamPage />} />
+              </Route>
+
+              {/* Super Admin Panel (separate login & dense layout) */}
+              <Route path="/admin/login" element={<AdminLoginPage />} />
+              <Route
+                path="/admin"
+                element={
+                  <RoleGuard allowedRoles={['admin']} redirectTo="/admin/login">
+                    <AdminLayout />
+                  </RoleGuard>
+                }
+              >
+                <Route index element={<AdminDashboardPage />} />
+                <Route path="verification" element={<AdminVerificationPage />} />
+                <Route path="moderation" element={<AdminModerationPage />} />
+                <Route path="users" element={<AdminUsersPage />} />
+                <Route path="content" element={<AdminContentCmsPage />} />
+                <Route path="masters" element={<AdminMastersPage />} />
+                <Route path="payments" element={<AdminPaymentsPage />} />
+                <Route path="support" element={<AdminSupportPage />} />
+                <Route path="settings" element={<AdminSettingsPage />} />
+              </Route>
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+          <ToastContainer />
+        </BrowserRouter>
+      </AppProvider>
+    </I18nProvider>
+  );
+}
