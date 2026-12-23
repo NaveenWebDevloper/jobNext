@@ -41,8 +41,9 @@ export async function apiRequest<T>(
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
+    const snippet = (await res.text().catch(() => '')).slice(0, 120);
     throw new Error(
-      `Expected JSON from ${path} but received "${contentType || 'unknown'}". Restart the backend server (npm run dev).`
+      `API ${path} returned HTTP ${res.status} (${contentType || 'unknown'}): ${snippet || res.statusText}`
     );
   }
 
