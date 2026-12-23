@@ -8,7 +8,10 @@ const TransactionSchema = new Schema(
     companyName: { type: String, required: true },
     planName: { type: String, required: true },
     amountInr: { type: Number, required: true },
-    gstInr: { type: Number, required: true },
+    gstInr: { type: Number, default: 0 },
+    cgst: { type: Number, default: 0 },
+    sgst: { type: Number, default: 0 },
+    igst: { type: Number, default: 0 },
     totalInr: { type: Number, required: true },
     status: {
       type: String,
@@ -43,7 +46,7 @@ const CrmLeadSchema = new Schema(
     district: { type: String, default: 'Hyderabad' },
     stage: {
       type: String,
-      enum: ['new', 'contacted', 'demo_scheduled', 'proposal_sent', 'won', 'lost'],
+      enum: ['new', 'contacted', 'demo_scheduled', 'proposal_sent', 'won', 'lost', 'New', 'Contacted', 'Proposal', 'Won', 'Lost'],
       default: 'new',
       index: true,
     },

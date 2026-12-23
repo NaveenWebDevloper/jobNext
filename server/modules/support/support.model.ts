@@ -10,7 +10,7 @@ const SupportTicketSchema = new Schema(
     email: { type: String, default: '' },
     category: {
       type: String,
-      enum: ['support', 'fraud_report', 'grievance', 'billing'],
+      enum: ['support', 'fraud_report', 'abuse_report', 'grievance', 'billing'],
       default: 'support',
       index: true,
     },
@@ -20,7 +20,7 @@ const SupportTicketSchema = new Schema(
     targetCompanyId: { type: String },
     status: {
       type: String,
-      enum: ['open', 'in_progress', 'resolved', 'closed'],
+      enum: ['open', 'in_progress', 'investigating', 'resolved', 'closed'],
       default: 'open',
       index: true,
     },

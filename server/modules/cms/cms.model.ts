@@ -83,11 +83,14 @@ export const CompanyReviewModel =
 const InterviewExperienceSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
-    companyId: { type: String, required: true, index: true },
-    roleTitle: { type: String, required: true },
-    difficulty: { type: String, enum: ['Easy', 'Medium', 'Hard'], default: 'Medium' },
-    outcome: { type: String, enum: ['Selected', 'Rejected', 'Awaiting'], default: 'Selected' },
+    companyId: { type: String, default: '', index: true },
+    companyName: { type: String, default: '' },
+    roleTitle: { type: String, default: '' },
+    role: { type: String, default: '' },
+    difficulty: { type: String, enum: ['Easy', 'Medium', 'Moderate', 'Hard'], default: 'Medium' },
+    outcome: { type: String, enum: ['Selected', 'Rejected', 'Awaiting', 'In Process', 'Not Selected'], default: 'Selected' },
     roundsSummary: { type: String, default: '' },
+    tips: { type: String, default: '' },
     questions: { type: [String], default: [] },
     moderationStatus: {
       type: String,

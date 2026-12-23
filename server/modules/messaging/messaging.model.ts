@@ -22,7 +22,7 @@ const NotificationSchema = new Schema(
     userId: { type: String, required: true, index: true },
     title: { type: String, required: true },
     body: { type: String, required: true },
-    type: { type: String, enum: ['application', 'job', 'system', 'message'], default: 'system' },
+    type: { type: String, enum: ['application', 'job', 'system', 'message', 'interview', 'alert', 'promo'], default: 'system' },
     read: { type: Boolean, default: false },
     link: { type: String },
     createdAt: { type: String, default: () => new Date().toISOString(), index: true },
