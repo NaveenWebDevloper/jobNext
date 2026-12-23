@@ -1,0 +1,121 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --primary: #275df5;
+  --primary-hover: #1d4ed8;
+  --primary-teal-hover: #115e59;
+  --primary-soft: #eef2ff;
+  --primary-teal-soft: #f0fdfa;
+  --accent: #f59e0b;
+  --accent-soft: #fffbeb;
+  --success: #16a34a;
+  --success-soft: #f0fdf4;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --info: #2563eb;
+  --info-soft: #eff6ff;
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-muted: #f8f9fa;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #64748b;
+  --peach-from: #fff7ed;
+  --peach-to: #ffedd5;
+  --lavender-from: #eef2ff;
+  --lavender-to: #f5f3ff;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
+  --font-telugu: "Noto Sans Telugu", "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.dark {
+  --primary: #4f7cff;
+  --primary-hover: #3b66f5;
+  --primary-teal-hover: #14b8a6;
+  --primary-soft: rgba(79, 124, 255, 0.16);
+  --primary-teal-soft: rgba(20, 184, 166, 0.14);
+  --accent: #fbbf24;
+  --accent-soft: rgba(251, 191, 36, 0.14);
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.15);
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-muted: #1e293b;
+  --border: #1f2937;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --peach-from: #1e1b2e;
+  --peach-to: #271d29;
+  --lavender-from: #171d36;
+  --lavender-to: #1f1b38;
+}
+
+html {
+  font-family: var(--font-sans);
+  scroll-behavior: smooth;
+}
+
+html[lang="te"] body {
+  font-family: var(--font-telugu);
+  line-height: 1.7;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Smooth scrollbar hiding for horizontal carousels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 4.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-float-slow,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

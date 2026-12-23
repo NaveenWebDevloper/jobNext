@@ -1,0 +1,188 @@
+import { Router } from 'express';
+import { requireAuth } from '../../core/middleware/auth';
+import { requireRole } from '../../core/middleware/rbac';
+import { asyncHandler } from '../../core/middleware/validate';
+import { userService } from '../users/user.service';
+import { recruiterService } from './recruiter.service';
+
+export const recruiterRouter = Router();
+
+async function getRecruiterCompanyId(userId: string): Promise<string | undefined> {
+  const user = await userService.findById(userId);
+  return user?.companyId ? String(user.companyId) : undefined;
+}
+
+recruiterRouter.get(
+  '/dashboard-stats',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = await getRecruiterCompanyId(req.auth!.userId);
+    res.json(await recruiterService.getDashboardStats(companyId));
+  })
+);
+
+recruiterRouter.post(
+  '/candidates/search',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = await getRecruiterCompanyId(req.auth!.userId);
+    res.json(await recruiterService.searchCandidates(req.body || {}, companyId));
+  })
+);
+
+recruiterRouter.get(
+  '/candidates/:id',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = await getRecruiterCompanyId(req.auth!.userId);
+    res.json(
+      await recruiterService.getCandidateFullProfile(
+        String(req.params.id),
+        req.auth!.userId,
+        companyId
+      )
+    );
+  })
+);
+
+recruiterRouter.post(
+  '/candidates/bulk-shortlist',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || 'comp-default';
+    const { jobId, candidateIds } = req.body || {};
+    res.json(
+      await recruiterService.bulkShortlist(
+        String(jobId),
+        Array.isArray(candidateIds) ? candidateIds : [],
+        companyId,
+        req.auth!.userId
+      )
+    );
+  })
+);
+
+recruiterRouter.get(
+  '/jobs/:jobId/recommendations',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = await getRecruiterCompanyId(req.auth!.userId);
+    res.json(await recruiterService.getJobRecommendations(String(req.params.jobId), companyId));
+  })
+);
+
+recruiterRouter.get(
+  '/folders',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(await recruiterService.listFolders(companyId));
+  })
+);
+
+recruiterRouter.post(
+  '/folders',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.status(201).json(await recruiterService.createFolder(companyId, req.auth!.userId, String(req.body?.name || 'Shortlist')));
+  })
+);
+
+recruiterRouter.post(
+  '/folders/:id/candidates',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(
+      await recruiterService.toggleCandidateInFolder(
+        String(req.params.id),
+        companyId,
+        String(req.body?.candidateId)
+      )
+    );
+  })
+);
+
+recruiterRouter.delete(
+  '/folders/:id',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(await recruiterService.deleteFolder(String(req.params.id), companyId));
+  })
+);
+
+recruiterRouter.put(
+  '/notes/:candidateId',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(
+      await recruiterService.saveNote(
+        companyId,
+        req.auth!.userId,
+        String(req.params.candidateId),
+        String(req.body?.note || '')
+      )
+    );
+  })
+);
+
+recruiterRouter.get(
+  '/saved-searches',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(await recruiterService.listSavedSearches(companyId));
+  })
+);
+
+recruiterRouter.post(
+  '/saved-searches',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.status(201).json(
+      await recruiterService.createSavedSearch(
+        companyId,
+        req.auth!.userId,
+        String(req.body?.name || 'Saved Search'),
+        req.body?.filters || {}
+      )
+    );
+  })
+);
+
+recruiterRouter.delete(
+  '/saved-searches/:id',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(await recruiterService.deleteSavedSearch(String(req.params.id), companyId));
+  })
+);
+
+recruiterRouter.get(
+  '/recent-views',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
+    res.json(await recruiterService.listRecentViews(companyId));
+  })
+);
+

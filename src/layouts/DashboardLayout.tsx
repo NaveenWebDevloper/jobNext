@@ -1,0 +1,225 @@
+import React from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  Bookmark,
+  Briefcase,
+  Building2,
+  Calendar,
+  CreditCard,
+  FileText,
+  Globe,
+  Home,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  Moon,
+  PlusCircle,
+  Search,
+  Settings,
+  Sun,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { useApp } from '../store/AppContext';
+import { useI18n } from '../i18n';
+import { BrandLogo } from '../components/BrandLogo';
+import { Avatar, Button } from '../components/ui';
+
+export function SeekerDashboardLayout() {
+  const { user, impersonatingFrom, exitImpersonation, logout, darkMode, toggleDarkMode } = useApp();
+  const { lang, toggleLang } = useI18n();
+  const navigate = useNavigate();
+
+  const links = [
+    { to: '/dashboard', label: 'Home', icon: Home, end: true },
+    { to: '/dashboard/applications', label: 'My Applications', icon: Briefcase },
+    { to: '/dashboard/saved', label: 'Saved Jobs', icon: Bookmark },
+    { to: '/dashboard/alerts', label: 'Job Alerts', icon: Bell },
+    { to: '/dashboard/profile', label: 'Profile & Resume', icon: FileText },
+    { to: '/dashboard/messages', label: 'Notifications & Messages', icon: MessageSquare },
+    { to: '/dashboard/settings', label: 'Settings', icon: Settings },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      {impersonatingFrom && (
+        <div className="bg-[var(--danger)] px-4 py-2 text-center text-xs font-semibold text-white flex items-center justify-center gap-3">
+          <span>Admin Impersonation Active: {user?.email}</span>
+          <button type="button" onClick={exitImpersonation} className="rounded-full bg-white px-3 py-0.5 text-red-700 font-bold cursor-pointer">
+            Exit
+          </button>
+        </div>
+      )}
+      <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:px-6">
+        <div className="flex h-15 w-full items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <BrandLogo />
+            <Link to="/jobs" className="hidden sm:inline-block text-xs font-semibold text-[var(--primary)] hover:underline">
+              Browse Jobs →
+            </Link>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={toggleLang} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-xs font-semibold cursor-pointer">
+              <Globe className="h-3.5 w-3.5 text-[var(--primary)]" />
+              {lang === 'en' ? 'తెలుగు' : 'EN'}
+            </button>
+            <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            {user && <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                await logout();
+                navigate('/');
+              }}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign out</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex w-full flex-col gap-6 px-4 py-6 lg:flex-row lg:px-6">
+        <aside className="no-print w-full shrink-0 lg:w-64">
+          <div className="sticky top-20 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+            {user && (
+              <div className="mb-3 flex items-center gap-3 border-b border-[var(--border)] pb-3 px-2">
+                <Avatar initials={user.avatarInitials} color={user.avatarColor} size="md" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-[var(--text)]">{user.name}</p>
+                  <p className="truncate text-xs text-[var(--muted)]">{user.profile?.currentDistrict || 'AP / TS'}</p>
+                </div>
+              </div>
+            )}
+            <nav className="flex flex-row gap-1 overflow-x-auto lg:flex-col">
+              {links.map((l) => {
+                const Icon = l.icon;
+                return (
+                  <NavLink
+                    key={l.to}
+                    to={l.to}
+                    end={l.end}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        isActive
+                          ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
+                      }`
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{l.label}</span>
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </div>
+        </aside>
+
+        <main className="flex-1 min-w-0">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export function EmployerLayout() {
+  const { user, impersonatingFrom, exitImpersonation, logout, darkMode, toggleDarkMode } = useApp();
+  const navigate = useNavigate();
+
+  const links = [
+    { to: '/employer', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/employer/post-job', label: 'Post a Job', icon: PlusCircle },
+    { to: '/employer/jobs', label: 'My Jobs', icon: Briefcase },
+    { to: '/employer/candidates', label: 'Candidates', icon: UserCheck },
+    { to: '/employer/find-candidates', label: 'Find Candidates', icon: Search },
+    { to: '/employer/interviews', label: 'Interviews & Drives', icon: Calendar },
+    { to: '/employer/billing', label: 'Plans & Billing', icon: CreditCard },
+    { to: '/employer/company', label: 'Company & Team', icon: Building2 },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      {impersonatingFrom && (
+        <div className="bg-[var(--danger)] px-4 py-2 text-center text-xs font-semibold text-white flex items-center justify-center gap-3">
+          <span>Admin Impersonation Active: {user?.email}</span>
+          <button type="button" onClick={exitImpersonation} className="rounded-full bg-white px-3 py-0.5 text-red-700 font-bold cursor-pointer">
+            Exit
+          </button>
+        </div>
+      )}
+      <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:px-6">
+        <div className="flex h-15 w-full items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <BrandLogo />
+            <span className="hidden sm:inline-block text-xs font-semibold text-[var(--muted)]">Employer Portal</span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Link to="/employer/post-job">
+              <Button size="sm">
+                <PlusCircle className="h-3.5 w-3.5" />
+                Post a Job
+              </Button>
+            </Link>
+            <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                await logout();
+                navigate('/');
+              }}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex w-full flex-col gap-6 px-4 py-6 lg:flex-row lg:px-6">
+        <aside className="no-print w-full shrink-0 lg:w-64">
+          <div className="sticky top-20 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
+            <nav className="flex flex-row gap-1 overflow-x-auto lg:flex-col">
+              {links.map((l) => {
+                const Icon = l.icon;
+                return (
+                  <NavLink
+                    key={l.to}
+                    to={l.to}
+                    end={l.end}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        isActive
+                          ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
+                      }`
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{l.label}</span>
+                  </NavLink>
+                );
+              })}
+            </nav>
+            <div className="mt-4 hidden lg:block border-t border-[var(--border)] pt-3 px-2">
+              <Link to="/" className="flex items-center gap-2 text-xs text-[var(--muted)] hover:text-[var(--primary)]">
+                <Users className="h-3.5 w-3.5" />
+                View Public Job Site
+              </Link>
+            </div>
+          </div>
+        </aside>
+        <main className="flex-1 min-w-0">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

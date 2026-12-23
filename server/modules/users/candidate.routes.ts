@@ -1,0 +1,306 @@
+import crypto from 'crypto';
+import { Router } from 'express';
+import { z } from 'zod';
+import { env } from '../../core/env';
+import { AppError } from '../../core/errors';
+import { requireAuth } from '../../core/middleware/auth';
+import { asyncHandler, validateBody } from '../../core/middleware/validate';
+import { CandidateDocumentModel } from './candidateDocument.model';
+import { UserModel } from './user.model';
+import { userService } from './user.service';
+
+export const candidateRouter = Router();
+
+const ALLOWED_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+]);
+const MAX_DOC_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function signDocumentToken(docId: string, userId: string, expiresAtMs: number): string {
+  const payload = `${docId}.${userId}.${expiresAtMs}`;
+  const sig = crypto
+    .createHmac('sha256', env.JWT_SECRET)
+    .update(payload)
+    .digest('hex');
+  return Buffer.from(`${payload}.${sig}`).toString('base64url');
+}
+
+function verifyDocumentToken(token: string): { docId: string; userId: string } {
+  let decoded = '';
+  try {
+    decoded = Buffer.from(token, 'base64url').toString('utf8');
+  } catch {
+    throw new AppError('Invalid download token', 403, 'INVALID_TOKEN');
+  }
+  const parts = decoded.split('.');
+  if (parts.length !== 4) {
+    throw new AppError('Malformed download token', 403, 'INVALID_TOKEN');
+  }
+  const [docId, userId, expStr, sig] = parts;
+  const expiresAtMs = Number(expStr);
+  if (!Number.isFinite(expiresAtMs) || Date.now() > expiresAtMs) {
+    throw new AppError('Signed download URL has expired', 403, 'TOKEN_EXPIRED');
+  }
+  const expectedSig = crypto
+    .createHmac('sha256', env.JWT_SECRET)
+    .update(`${docId}.${userId}.${expStr}`)
+    .digest('hex');
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+    throw new AppError('Invalid download signature', 403, 'INVALID_SIGNATURE');
+  }
+  return { docId, userId };
+}
+
+// Get full candidate profile + documents metadata
+candidateRouter.get(
+  '/profile',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const [user, docs] = await Promise.all([
+      userService.findById(req.auth!.userId),
+      CandidateDocumentModel.find({ userId: req.auth!.userId })
+        .sort({ uploadedAt: -1 })
+        .lean(),
+    ]);
+    if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+    res.json({
+      user,
+      documents: docs.map(({ _id, __v, dataBase64, ...rest }) => rest),
+    });
+  })
+);
+
+const sectionPatchSchema = z.object({
+  userFields: z
+    .object({
+      name: z.string().min(2).max(100).optional(),
+      phone: z.string().max(30).optional(),
+    })
+    .optional(),
+  profilePatch: z.record(z.string(), z.unknown()),
+});
+
+// Update any candidate profile section safely with ownership check & updatedAt stamp
+candidateRouter.patch(
+  '/profile/section',
+  requireAuth,
+  validateBody(sectionPatchSchema),
+  asyncHandler(async (req, res) => {
+    const userId = req.auth!.userId;
+    const { userFields, profilePatch } = req.body as z.infer<typeof sectionPatchSchema>;
+
+    const existing = await UserModel.findOne({ id: userId }).lean();
+    if (!existing) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+
+    const currentProfile =
+      ((existing as Record<string, unknown>).profile as Record<string, unknown>) || {};
+    const mergedProfile = {
+      ...currentProfile,
+      ...profilePatch,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const setObj: Record<string, unknown> = { profile: mergedProfile };
+    if (userFields?.name) setObj.name = userFields.name.trim();
+    if (userFields?.phone !== undefined) setObj.phone = userFields.phone.trim();
+
+    const updated = await UserModel.findOneAndUpdate(
+      { id: userId },
+      { $set: setObj },
+      { new: true }
+    ).lean();
+
+    const { _id, __v, passwordHash, ...cleanUser } = updated as Record<string, unknown>;
+    res.json(cleanUser);
+  })
+);
+
+// Save / update candidate resumes array (create, duplicate, rename, delete, versions)
+const resumesSchema = z.object({
+  resumes: z.array(z.record(z.string(), z.unknown())).max(10),
+});
+
+candidateRouter.put(
+  '/resumes',
+  requireAuth,
+  validateBody(resumesSchema),
+  asyncHandler(async (req, res) => {
+    const updated = await UserModel.findOneAndUpdate(
+      { id: req.auth!.userId },
+      {
+        $set: {
+          resumes: req.body.resumes,
+          'profile.updatedAt': new Date().toISOString(),
+        },
+      },
+      { new: true }
+    ).lean();
+    if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+    const { _id, __v, passwordHash, ...cleanUser } = updated as Record<string, unknown>;
+    res.json(cleanUser);
+  })
+);
+
+// Document Vault: list metadata
+candidateRouter.get(
+  '/documents',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const docs = await CandidateDocumentModel.find({ userId: req.auth!.userId })
+      .sort({ uploadedAt: -1 })
+      .lean();
+    res.json(docs.map(({ _id, __v, dataBase64, ...rest }) => rest));
+  })
+);
+
+// Document Vault: upload PDF, JPG, or PNG (base64 validated)
+const uploadDocSchema = z.object({
+  name: z.string().min(1).max(160),
+  category: z.enum([
+    'identity',
+    'education',
+    'employment',
+    'certification',
+    'licence',
+    'resume',
+    'other',
+  ]),
+  mimeType: z.string(),
+  dataBase64: z.string().min(10),
+  expiryDate: z.string().optional(),
+  sharedWithApplied: z.boolean().optional(),
+});
+
+candidateRouter.post(
+  '/documents',
+  requireAuth,
+  validateBody(uploadDocSchema),
+  asyncHandler(async (req, res) => {
+    const { name, category, mimeType, dataBase64, expiryDate, sharedWithApplied } =
+      req.body as z.infer<typeof uploadDocSchema>;
+
+    if (!ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())) {
+      throw new AppError(
+        'Unsupported file type. Only PDF, JPG, and PNG files are allowed.',
+        400,
+        'UNSUPPORTED_FILE_TYPE'
+      );
+    }
+
+    const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',')[1] : dataBase64;
+    const byteLength = Buffer.byteLength(rawBase64, 'base64');
+    if (byteLength > MAX_DOC_BYTES) {
+      throw new AppError('File exceeds maximum 5 MB limit.', 400, 'FILE_TOO_LARGE');
+    }
+
+    const id = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const created = await CandidateDocumentModel.create({
+      id,
+      userId: req.auth!.userId,
+      name: name.trim(),
+      category,
+      mimeType: mimeType.toLowerCase(),
+      sizeKb: Math.max(1, Math.round(byteLength / 1024)),
+      dataBase64: rawBase64,
+      expiryDate: expiryDate || undefined,
+      verificationStatus: 'pending',
+      sharedWithApplied: Boolean(sharedWithApplied),
+      uploadedAt: new Date().toISOString(),
+    });
+
+    const obj = created.toJSON() as Record<string, unknown>;
+    delete obj.dataBase64;
+    res.status(201).json(obj);
+  })
+);
+
+// Document Vault: rename, update category/expiry/sharing permissions
+candidateRouter.patch(
+  '/documents/:id',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const patch: Record<string, unknown> = {};
+    if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+      patch.name = req.body.name.trim();
+    }
+    if (typeof req.body?.category === 'string') patch.category = req.body.category;
+    if (typeof req.body?.expiryDate === 'string') patch.expiryDate = req.body.expiryDate || undefined;
+    if (typeof req.body?.sharedWithApplied === 'boolean') {
+      patch.sharedWithApplied = req.body.sharedWithApplied;
+    }
+
+    const updated = await CandidateDocumentModel.findOneAndUpdate(
+      { id: String(req.params.id), userId: req.auth!.userId },
+      { $set: patch },
+      { new: true }
+    ).lean();
+    if (!updated) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
+
+    const { _id, __v, dataBase64, ...rest } = updated as Record<string, unknown>;
+    res.json(rest);
+  })
+);
+
+// Document Vault: delete
+candidateRouter.delete(
+  '/documents/:id',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const deleted = await CandidateDocumentModel.findOneAndDelete({
+      id: String(req.params.id),
+      userId: req.auth!.userId,
+    }).lean();
+    if (!deleted) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
+    res.json({ ok: true });
+  })
+);
+
+// Document Vault: generate short-lived (5-minute) HMAC-signed URL
+candidateRouter.get(
+  '/documents/:id/signed-url',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const doc = await CandidateDocumentModel.findOne({
+      id: String(req.params.id),
+      userId: req.auth!.userId,
+    }).lean();
+    if (!doc) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
+
+    const expiresAtMs = Date.now() + 5 * 60 * 1000;
+    const token = signDocumentToken(String((doc as Record<string, unknown>).id), req.auth!.userId, expiresAtMs);
+    res.json({
+      url: `/api/v1/candidate/documents/download?token=${encodeURIComponent(token)}`,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+    });
+  })
+);
+
+// Document Vault: download or preview using verified signed token
+candidateRouter.get(
+  '/documents/download',
+  asyncHandler(async (req, res) => {
+    const token = String(req.query.token || '');
+    if (!token) throw new AppError('Missing download token', 400, 'MISSING_TOKEN');
+    const { docId, userId } = verifyDocumentToken(token);
+
+    const doc = await CandidateDocumentModel.findOne({ id: docId, userId })
+      .select('+dataBase64')
+      .lean();
+    if (!doc) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
+
+    const d = doc as Record<string, unknown>;
+    const buf = Buffer.from(String(d.dataBase64 || ''), 'base64');
+    res.setHeader('Content-Type', String(d.mimeType || 'application/octet-stream'));
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${String(d.name || 'document').replace(/"/g, '')}"`
+    );
+    res.send(buf);
+  })
+);
+

@@ -1,0 +1,384 @@
+import React from 'react';
+import { X, AlertCircle, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
+import { useApp } from '../../store/AppContext';
+
+export function Button({
+  children,
+  variant = 'primary',
+  size = 'md',
+  className = '',
+  type = 'button',
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'soft';
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const base =
+    'inline-flex items-center justify-center gap-2 font-semibold rounded-full transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer';
+  const sizes = {
+    sm: 'px-3.5 py-1.5 text-xs min-h-[34px]',
+    md: 'px-5 py-2.5 text-sm min-h-[40px]',
+    lg: 'px-6 py-3 text-base min-h-[46px]',
+  }[size];
+  const variants = {
+    primary: 'bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] shadow-xs',
+    secondary: 'bg-[var(--accent)] text-slate-950 hover:brightness-95',
+    outline: 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)] hover:text-[var(--primary)]',
+    ghost: 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]',
+    danger: 'bg-[var(--danger)] text-white hover:brightness-95',
+    soft: 'bg-[var(--primary-soft)] text-[var(--primary)] hover:brightness-95',
+  }[variant];
+
+  return (
+    <button type={type} className={`${base} ${sizes} ${variants} ${className}`} {...props}>
+      {children}
+    </button>
+  );
+}
+
+export function Input({
+  label,
+  error,
+  className = '',
+  id,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & { label?: string; error?: string }) {
+  const inputId = id || (label ? `inp-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined);
+  return (
+    <div className="w-full">
+      {label && (
+        <label htmlFor={inputId} className="mb-1.5 block text-xs font-semibold text-[var(--text)]">
+          {label}
+        </label>
+      )}
+      <input
+        id={inputId}
+        className={`w-full rounded-xl border bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-soft)] ${
+          error ? 'border-[var(--danger)]' : 'border-[var(--border)]'
+        } ${className}`}
+        {...props}
+      />
+      {error && <p className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
+    </div>
+  );
+}
+
+export function Select({
+  label,
+  error,
+  children,
+  className = '',
+  id,
+  ...props
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label?: string; error?: string }) {
+  const selectId = id || (label ? `sel-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined);
+  return (
+    <div className="w-full">
+      {label && (
+        <label htmlFor={selectId} className="mb-1.5 block text-xs font-semibold text-[var(--text)]">
+          {label}
+        </label>
+      )}
+      <select
+        id={selectId}
+        className={`w-full rounded-xl border bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-soft)] ${
+          error ? 'border-[var(--danger)]' : 'border-[var(--border)]'
+        } ${className}`}
+        {...props}
+      >
+        {children}
+      </select>
+      {error && <p className="mt-1 text-xs text-[var(--danger)]">{error}</p>}
+    </div>
+  );
+}
+
+export function Card({
+  children,
+  className = '',
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={`rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] ${className}`}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function Badge({
+  children,
+  tone = 'neutral',
+  className = '',
+}: {
+  children: React.ReactNode;
+  tone?: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info';
+  className?: string;
+}) {
+  const tones = {
+    neutral: 'bg-[var(--surface-muted)] text-[var(--muted)] border border-[var(--border)]',
+    primary: 'bg-[var(--primary-soft)] text-[var(--primary)]',
+    success: 'bg-[var(--success-soft)] text-[var(--success)]',
+    warning: 'bg-[var(--accent-soft)] text-amber-700 dark:text-amber-300',
+    danger: 'bg-[var(--danger-soft)] text-[var(--danger)]',
+    info: 'bg-[var(--info-soft)] text-[var(--info)]',
+  }[tone];
+
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${tones} ${className}`}>
+      {children}
+    </span>
+  );
+}
+
+export function Chip({
+  label,
+  active = false,
+  onClick,
+  icon,
+}: {
+  label: string;
+  active?: boolean;
+  onClick?: () => void;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--primary)] ${
+        active
+          ? 'border-[var(--text)] bg-[var(--text)] text-[var(--surface)]'
+          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)] hover:text-[var(--primary)]'
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function Avatar({
+  initials,
+  color = '#275DF5',
+  size = 'md',
+  src,
+  alt,
+}: {
+  initials: string;
+  color?: string;
+  size?: 'sm' | 'md' | 'lg';
+  src?: string;
+  alt?: string;
+}) {
+  const [imgError, setImgError] = React.useState(false);
+
+  React.useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  const dims = {
+    sm: 'h-7 w-7 text-[11px]',
+    md: 'h-9 w-9 text-xs',
+    lg: 'h-14 w-14 text-base',
+  }[size];
+
+  if (src && !imgError) {
+    return (
+      <img
+        src={src}
+        alt={alt || initials}
+        onError={() => setImgError(true)}
+        className={`rounded-full object-cover border border-[var(--border)] shrink-0 ${dims}`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`inline-flex items-center justify-center rounded-full font-bold text-white shrink-0 ${dims}`}
+      style={{ backgroundColor: color }}
+      aria-hidden="true"
+    >
+      {initials.slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  maxWidth = 'max-w-xl',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  maxWidth?: string;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl`}>
+        <div className="mb-4 flex items-center justify-between gap-4 border-b border-[var(--border)] pb-3">
+          <h3 className="text-lg font-bold text-[var(--text)]">{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Drawer({
+  open,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="flex h-full w-full max-w-lg flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+          <h3 className="text-lg font-bold text-[var(--text)]">{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close drawer"
+            className="rounded-full p-1.5 text-[var(--muted)] hover:bg-[var(--surface-muted)] cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-6">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Skeleton({ className = '' }: { className?: string }) {
+  return <div className={`animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800 ${className}`} />;
+}
+
+export function EmptyState({
+  title,
+  description,
+  actionLabel,
+  onAction,
+  icon,
+}: {
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center">
+      {icon && <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]">{icon}</div>}
+      <h3 className="text-base font-bold text-[var(--text)]">{title}</h3>
+      <p className="mt-1 max-w-md text-sm text-[var(--muted)]">{description}</p>
+      {actionLabel && onAction && (
+        <Button onClick={onAction} className="mt-4" size="sm">
+          {actionLabel}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function AlertBox({
+  tone = 'info',
+  title,
+  children,
+  className = '',
+}: {
+  tone?: 'info' | 'warning' | 'danger' | 'success';
+  title?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const styles = {
+    info: 'border-blue-200 bg-[var(--info-soft)] text-blue-900 dark:border-blue-900 dark:text-blue-200',
+    warning: 'border-amber-200 bg-[var(--accent-soft)] text-amber-900 dark:border-amber-900 dark:text-amber-200',
+    danger: 'border-red-200 bg-[var(--danger-soft)] text-red-900 dark:border-red-900 dark:text-red-200',
+    success: 'border-emerald-200 bg-[var(--success-soft)] text-emerald-900 dark:border-emerald-900 dark:text-emerald-200',
+  }[tone];
+
+  const Icon = {
+    info: Info,
+    warning: AlertTriangle,
+    danger: AlertCircle,
+    success: CheckCircle2,
+  }[tone];
+
+  return (
+    <div className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${styles} ${className}`}>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+      <div>
+        {title && <p className="font-semibold">{title}</p>}
+        <div className="text-xs leading-relaxed opacity-90">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function ProgressBar({ value, max = 100 }: { value: number; max?: number }) {
+  const pct = Math.min(100, Math.max(0, Math.round((value / max) * 100)));
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+      <div
+        className="h-full rounded-full bg-[var(--primary)] transition-all duration-300"
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+export function ToastContainer() {
+  const { toasts, dismissToast } = useApp();
+  if (toasts.length === 0) return null;
+  return (
+    <div className="fixed bottom-20 right-4 z-[60] flex max-w-sm flex-col gap-2 md:bottom-5">
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-medium text-[var(--text)] shadow-lg"
+        >
+          <span>{t.title}</span>
+          <button
+            type="button"
+            onClick={() => dismissToast(t.id)}
+            aria-label="Dismiss notification"
+            className="text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}

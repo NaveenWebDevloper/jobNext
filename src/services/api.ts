@@ -1,0 +1,1033 @@
+import type {
+  AdminSubRole,
+  Application,
+  ApplicationStatus,
+  AuditLogEntry,
+  BlacklistEntry,
+  BlogPost,
+  CandidateDocumentItem,
+  CmsSectionConfig,
+  Company,
+  CompanyReview,
+  ContestOrSession,
+  CrmLead,
+  FeatureFlags,
+  GovtNotification,
+  InterviewExperience,
+  Job,
+  JobAlert,
+  JobStatus,
+  JobType,
+  MessageThread,
+  NotificationItem,
+  PromoBannerConfig,
+  QualificationLevel,
+  QuizTopic,
+  SectorId,
+  SupportTicket,
+  TransactionRecord,
+  User,
+  UserRole,
+  VerificationStatus,
+  WalkInEvent,
+  WorkMode,
+} from '../types';
+import { apiRequest, setAuthToken } from './http';
+
+export interface JobSearchParams {
+  q?: string;
+  district?: string;
+  state?: 'AP' | 'TS' | '';
+  sector?: SectorId | '';
+  experience?: 'fresher' | '1-3' | '3+' | '';
+  salaryMin?: number;
+  jobType?: JobType | '';
+  workMode?: WorkMode | '';
+  qualification?: QualificationLevel | '';
+  postedWithinDays?: number;
+  walkInOnly?: boolean;
+  womenFriendly?: boolean;
+  wfhOnly?: boolean;
+  fresherFriendly?: boolean;
+  verifiedOnly?: boolean;
+  govtOnly?: boolean;
+  overseasOnly?: boolean;
+  sort?: 'newest' | 'salary_desc' | 'relevant';
+  page?: number;
+  limit?: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
+
+function buildQuery(params: Record<string, unknown>): string {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '' && v !== false) {
+      qs.set(k, String(v));
+    }
+  });
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+}
+
+export const authService = {
+  async getCurrentSession(): Promise<{ user: User | null; impersonatingFrom: User | null }> {
+    return apiRequest('/auth/session');
+  },
+
+  async demoLogin(role: UserRole, adminSubRole?: AdminSubRole): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/demo-login', {
+      method: 'POST',
+      body: JSON.stringify({ role, adminSubRole }),
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async loginWithOtp(
+    phone: string,
+    otp: string,
+    roleChoice: 'jobseeker' | 'employer',
+    name?: string
+  ): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/otp-login', {
+      method: 'POST',
+      body: JSON.stringify({ phone, otp, roleChoice, name }),
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async loginWithEmail(email: string, password: string): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/admin-login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async register(payload: {
+    name: string;
+    email: string;
+    phone?: string;
+    password: string;
+    role: 'jobseeker' | 'employer' | 'agency';
+    marketingOptIn?: boolean;
+  }): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async loginWithPassword(identifier: string, password: string): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async loginWithGoogle(
+    idToken: string,
+    roleChoice: 'jobseeker' | 'employer' = 'jobseeker',
+    portal: 'public' | 'admin' = 'public'
+  ): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken, roleChoice, portal }),
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async forgotPassword(email: string): Promise<{ ok: boolean; message: string; devResetUrl?: string }> {
+    return apiRequest('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async resetPassword(token: string, newPassword: string): Promise<{ ok: boolean; message: string }> {
+    return apiRequest('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    });
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } finally {
+      setAuthToken(null);
+      window.google?.accounts?.id?.disableAutoSelect();
+    }
+  },
+
+  async updateUser(_userId: string, patch: Partial<User>): Promise<User> {
+    if (patch.profile) {
+      return apiRequest('/users/me/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(patch.profile),
+      });
+    }
+    return apiRequest('/users/me/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async logoutAllSessions(userId: string): Promise<User> {
+    return apiRequest(`/users/${userId}/revoke-sessions`, { method: 'POST' });
+  },
+
+  async deleteAccount(_userId: string): Promise<void> {
+    await this.logout();
+  },
+
+  async impersonateUser(_adminId: string, targetUserId: string): Promise<User> {
+    const res = await apiRequest<{ user: User; token: string }>(`/auth/impersonate/${targetUserId}`, {
+      method: 'POST',
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+
+  async exitImpersonation(): Promise<User | null> {
+    const res = await apiRequest<{ user: User; token: string }>('/auth/exit-impersonation', {
+      method: 'POST',
+    });
+    setAuthToken(res.token);
+    return res.user;
+  },
+};
+
+export const jobsService = {
+  async searchJobs(params: JobSearchParams): Promise<PaginatedResult<Job>> {
+    return apiRequest(`/jobs${buildQuery(params as Record<string, unknown>)}`);
+  },
+
+  async getJobById(id: string): Promise<Job | null> {
+    try {
+      return await apiRequest<Job>(`/jobs/${id}`);
+    } catch {
+      return null;
+    }
+  },
+
+  async getSectorCounts(): Promise<Record<string, number>> {
+    const res = await apiRequest<PaginatedResult<Job>>('/jobs?limit=100');
+    const counts: Record<string, number> = {};
+    res.items.forEach((j) => {
+      counts[j.sector] = (counts[j.sector] || 0) + 1;
+    });
+    return counts;
+  },
+
+  async getDistrictCounts(): Promise<Record<string, number>> {
+    const res = await apiRequest<PaginatedResult<Job>>('/jobs?limit=100');
+    const counts: Record<string, number> = {};
+    res.items.forEach((j) => {
+      counts[j.district] = (counts[j.district] || 0) + 1;
+    });
+    return counts;
+  },
+
+  async getEmployerJobs(companyId: string): Promise<Job[]> {
+    const res = await apiRequest<PaginatedResult<Job>>(`/jobs?companyId=${companyId}&status=all&limit=100`);
+    return res.items;
+  },
+
+  async createJob(
+    jobInput: Omit<Job, 'id' | 'postedAt' | 'views' | 'appliesCount' | 'spamRiskSignals'>
+  ): Promise<Job> {
+    return apiRequest('/jobs', {
+      method: 'POST',
+      body: JSON.stringify(jobInput),
+    });
+  },
+
+  async updateJobStatus(jobId: string, status: JobStatus): Promise<Job> {
+    return apiRequest(`/jobs/${jobId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+};
+
+export const companiesService = {
+  async listCompanies(sector?: SectorId | ''): Promise<Company[]> {
+    return apiRequest(`/companies${buildQuery({ sector })}`);
+  },
+
+  async getCompanyById(
+    id: string
+  ): Promise<{ company: Company | null; jobs: Job[]; reviews: CompanyReview[] }> {
+    const [company, jobsRes, reviews] = await Promise.all([
+      apiRequest<Company>(`/companies/${id}`).catch(() => null),
+      apiRequest<PaginatedResult<Job>>(`/jobs?companyId=${id}&limit=50`),
+      apiRequest<CompanyReview[]>(`/cms/reviews?companyId=${id}`),
+    ]);
+    return { company, jobs: jobsRes.items, reviews };
+  },
+
+  async updateCompany(id: string, patch: Partial<Company>): Promise<Company> {
+    return apiRequest(`/companies/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async submitReview(review: Omit<CompanyReview, 'id' | 'createdAt'>): Promise<CompanyReview> {
+    return apiRequest('/cms/reviews', {
+      method: 'POST',
+      body: JSON.stringify(review),
+    });
+  },
+};
+
+export const applicationsService = {
+  async applyToJob(payload: {
+    jobId?: string;
+    seekerId?: string;
+    seeker?: User;
+    job?: Job;
+    coverNote?: string;
+    resumeId?: string;
+    resumeName?: string;
+    matchScore?: number;
+    screeningAnswers?: Record<string, string>;
+  }): Promise<Application> {
+    return apiRequest('/applications/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        jobId: payload.jobId || payload.job?.id,
+        seekerId: payload.seekerId || payload.seeker?.id,
+      }),
+    });
+  },
+
+  async getSeekerApplications(_seekerId: string): Promise<Application[]> {
+    return apiRequest('/applications/mine');
+  },
+
+  async getCompanyApplications(companyId: string): Promise<Application[]> {
+    return apiRequest(`/applications/employer?companyId=${companyId}`);
+  },
+
+  async updateApplicationStatus(
+    appId: string,
+    status: ApplicationStatus,
+    extras?: string | { interview?: Application['interviewSlot']; notes?: string }
+  ): Promise<Application> {
+    const normalized =
+      typeof extras === 'string' ? { notes: extras } : extras;
+    return apiRequest(`/applications/${appId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status,
+        employerNotes: normalized?.notes,
+        interviewSchedule: normalized?.interview,
+      }),
+    });
+  },
+};
+
+export const alertsService = {
+  async listAlerts(_userId: string): Promise<JobAlert[]> {
+    return apiRequest('/applications/alerts');
+  },
+
+  async createAlert(alert: Omit<JobAlert, 'id' | 'createdAt'>): Promise<JobAlert> {
+    return apiRequest('/applications/alerts', {
+      method: 'POST',
+      body: JSON.stringify(alert),
+    });
+  },
+
+  async toggleAlert(alertId: string, active = true): Promise<JobAlert> {
+    return apiRequest(`/applications/alerts/${alertId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active }),
+    });
+  },
+
+  async deleteAlert(alertId: string): Promise<void> {
+    await apiRequest(`/applications/alerts/${alertId}`, { method: 'DELETE' });
+  },
+};
+
+export const notificationsService = {
+  async listNotifications(_userId: string): Promise<NotificationItem[]> {
+    return apiRequest('/messaging/notifications');
+  },
+
+  async markAllRead(_userId: string): Promise<void> {
+    await apiRequest('/messaging/notifications/read-all', { method: 'POST' });
+  },
+
+  async listThreads(_userId: string, _role: UserRole): Promise<MessageThread[]> {
+    return apiRequest('/messaging/threads');
+  },
+
+  async sendMessage(
+    threadId: string,
+    _senderId: string,
+    senderRole: 'employer' | 'jobseeker',
+    text: string
+  ): Promise<MessageThread> {
+    return apiRequest(`/messaging/threads/${threadId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: text, senderName: senderRole }),
+    });
+  },
+};
+
+export const contentService = {
+  async getPublicConfig(): Promise<{
+    sections: CmsSectionConfig[];
+    cmsSections: CmsSectionConfig[];
+    banners: PromoBannerConfig[];
+    featureFlags: FeatureFlags;
+    blogs: BlogPost[];
+  }> {
+    const [sections, banners, config, blogs] = await Promise.all([
+      apiRequest<CmsSectionConfig[]>('/cms/sections'),
+      apiRequest<PromoBannerConfig[]>('/cms/banners'),
+      apiRequest<{ featureFlags: FeatureFlags }>('/audit/public-config'),
+      apiRequest<BlogPost[]>('/cms/blogs'),
+    ]);
+    return {
+      sections,
+      cmsSections: sections,
+      banners,
+      featureFlags: config.featureFlags,
+      blogs,
+    };
+  },
+
+  async getWalkIns(): Promise<WalkInEvent[]> {
+    return apiRequest('/jobs/walk-ins');
+  },
+
+  async createWalkIn(event: Omit<WalkInEvent, 'id' | 'status'>): Promise<WalkInEvent> {
+    return apiRequest('/jobs/walk-ins', {
+      method: 'POST',
+      body: JSON.stringify(event),
+    });
+  },
+
+  async getGovtNotifications(): Promise<GovtNotification[]> {
+    return apiRequest('/jobs/govt-notifications');
+  },
+
+  async createGovtNotification(item: Omit<GovtNotification, 'id'>): Promise<GovtNotification> {
+    return apiRequest('/jobs/govt-notifications', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  },
+
+  async getPrepareData(): Promise<{
+    quizzes: QuizTopic[];
+    contestsSessions: ContestOrSession[];
+    interviewExperiences: InterviewExperience[];
+    blogs: BlogPost[];
+  }> {
+    const [quizzes, contestsSessions, interviewExperiences, blogs] = await Promise.all([
+      apiRequest<QuizTopic[]>('/prepare/quizzes'),
+      apiRequest<ContestOrSession[]>('/prepare/contests'),
+      apiRequest<InterviewExperience[]>('/cms/interviews'),
+      apiRequest<BlogPost[]>('/cms/blogs'),
+    ]);
+    return { quizzes, contestsSessions, interviewExperiences, blogs };
+  },
+
+  async submitInterviewExperience(
+    exp: Omit<InterviewExperience, 'id' | 'status' | 'createdAt'>
+  ): Promise<InterviewExperience> {
+    return apiRequest('/cms/interviews', {
+      method: 'POST',
+      body: JSON.stringify(exp),
+    });
+  },
+
+  async registerForContestOrSession(id: string): Promise<void> {
+    await apiRequest(`/prepare/contests/${id}/register`, { method: 'POST' });
+  },
+
+  async submitSupportTicket(
+    ticket: Omit<SupportTicket, 'id' | 'status' | 'createdAt'>
+  ): Promise<SupportTicket> {
+    return apiRequest('/support/tickets', {
+      method: 'POST',
+      body: JSON.stringify(ticket),
+    });
+  },
+};
+
+export const paymentsService = {
+  async getCompanyTransactions(companyId: string): Promise<TransactionRecord[]> {
+    return apiRequest(`/billing/transactions?companyId=${companyId}`);
+  },
+
+  async checkoutPlan(payload: {
+    companyId: string;
+    companyName?: string;
+    planName: string;
+    baseAmountInr?: number;
+    baseAmount?: number;
+    gstin?: string;
+    couponCode?: string;
+    isIntraState?: boolean;
+    creditsToAdd: number;
+  }): Promise<TransactionRecord> {
+    return apiRequest('/billing/purchase', {
+      method: 'POST',
+      body: JSON.stringify({
+        companyId: payload.companyId,
+        planName: payload.planName,
+        basePriceInr: payload.baseAmountInr ?? payload.baseAmount ?? 0,
+        credits: payload.creditsToAdd,
+      }),
+    });
+  },
+};
+
+export const adminService = {
+  async getDashboardSnapshot() {
+    const results = await Promise.allSettled([
+      apiRequest<{
+        kpis: {
+          totalUsers: number;
+          blockedUsers: number;
+          activeJobs: number;
+          pendingJobs: number;
+          totalApplications: number;
+          pendingCompanies: number;
+          openTickets: number;
+          revenueInr: number;
+        };
+        jobsBySector: { sector: string; count: number }[];
+        jobsByState: { state: string; count: number }[];
+        recentAudits: AuditLogEntry[];
+      }>('/admin/dashboard'),
+      apiRequest<PaginatedResult<User>>('/users?limit=100'),
+      apiRequest<Company[]>('/companies'),
+      apiRequest<PaginatedResult<Job>>('/jobs?status=all&limit=100'),
+      apiRequest<TransactionRecord[]>('/billing/transactions'),
+      apiRequest<SupportTicket[]>('/support/tickets'),
+      apiRequest<CrmLead[]>('/billing/leads'),
+      apiRequest<BlacklistEntry[]>('/support/blacklist'),
+      apiRequest<PaginatedResult<AuditLogEntry>>('/audit/logs?limit=100'),
+      apiRequest<CmsSectionConfig[]>('/cms/sections'),
+      apiRequest<PromoBannerConfig[]>('/cms/banners'),
+      apiRequest<Record<string, unknown>>('/audit/settings'),
+      apiRequest<BlogPost[]>('/cms/blogs?all=true'),
+      apiRequest<CompanyReview[]>('/cms/reviews?all=true'),
+      apiRequest<{
+        districts: Record<string, unknown>[];
+        sectors: Record<string, unknown>[];
+        skills: Record<string, unknown>[];
+        qualifications: Record<string, unknown>[];
+        plans: Record<string, unknown>[];
+      }>('/masters?all=true'),
+    ]);
+
+    const val = <T>(idx: number, fallback: T): T =>
+      results[idx].status === 'fulfilled' ? (results[idx].value as T) : fallback;
+
+    const dashboard = val(0, {
+      kpis: {
+        totalUsers: 0,
+        blockedUsers: 0,
+        activeJobs: 0,
+        pendingJobs: 0,
+        totalApplications: 0,
+        pendingCompanies: 0,
+        openTickets: 0,
+        revenueInr: 0,
+      },
+      jobsBySector: [] as { sector: string; count: number }[],
+      jobsByState: [] as { state: string; count: number }[],
+      recentAudits: [] as AuditLogEntry[],
+    });
+    const usersRes = val(1, { items: [] as User[], total: 0, page: 1, totalPages: 1 });
+    const companies = val(2, [] as Company[]);
+    const jobsRes = val(3, { items: [] as Job[], total: 0, page: 1, totalPages: 1 });
+    const transactions = val(4, [] as TransactionRecord[]);
+    const tickets = val(5, [] as SupportTicket[]);
+    const leads = val(6, [] as CrmLead[]);
+    const blacklist = val(7, [] as BlacklistEntry[]);
+    const auditRes = val(8, { items: [] as AuditLogEntry[], total: 0, page: 1, totalPages: 1 });
+    const sections = val(9, [] as CmsSectionConfig[]);
+    const banners = val(10, [] as PromoBannerConfig[]);
+    const settings = val(11, {} as Record<string, unknown>);
+    const blogs = val(12, [] as BlogPost[]);
+    const reviews = val(13, [] as CompanyReview[]);
+    const masters = val(14, {
+      districts: [],
+      sectors: [],
+      skills: [],
+      qualifications: [],
+      plans: [],
+    });
+
+    return {
+      kpis: dashboard.kpis,
+      jobsBySector: dashboard.jobsBySector,
+      jobsByState: dashboard.jobsByState,
+      users: usersRes.items,
+      companies,
+      jobs: jobsRes.items,
+      applications: [] as Application[],
+      transactions,
+      tickets,
+      leads,
+      blacklist,
+      auditLogs: auditRes.items,
+      cmsSections: sections,
+      banners,
+      blogs,
+      reviews,
+      masters,
+      settings,
+      featureFlags: (settings.featureFlags || {}) as FeatureFlags,
+    };
+  },
+
+  async verifyCompany(
+    companyId: string,
+    status: VerificationStatus,
+    notes: string,
+    _actorEmail: string
+  ) {
+    return apiRequest(`/companies/${companyId}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ status, notes }),
+    });
+  },
+
+  async updateCompanyAdmin(companyId: string, patch: Partial<Company>) {
+    return apiRequest(`/companies/${companyId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async moderateJob(jobId: string, status: JobStatus, _actorEmail: string) {
+    return apiRequest(`/jobs/${jobId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  async updateJobAdmin(jobId: string, patch: Partial<Job>) {
+    return apiRequest(`/jobs/${jobId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async deleteJobAdmin(jobId: string) {
+    return apiRequest(`/jobs/${jobId}`, { method: 'DELETE' });
+  },
+
+  async moderateReview(reviewId: string, moderationStatus: 'approved' | 'hidden' | 'pending') {
+    return apiRequest(`/cms/reviews/${reviewId}/moderate`, {
+      method: 'PATCH',
+      body: JSON.stringify({ moderationStatus }),
+    });
+  },
+
+  async createUser(payload: Record<string, unknown>) {
+    return apiRequest('/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateUserAdmin(userId: string, patch: Record<string, unknown>) {
+    return apiRequest(`/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async toggleBlockUser(
+    userId: string,
+    blocked: boolean,
+    reason: string,
+    _actorEmail: string
+  ) {
+    return apiRequest(`/users/${userId}/block`, {
+      method: 'POST',
+      body: JSON.stringify({ blocked, reason }),
+    });
+  },
+
+  async updateCms(
+    sections: CmsSectionConfig[],
+    banners: PromoBannerConfig[],
+    _actorEmail: string
+  ) {
+    await apiRequest('/cms/sections', {
+      method: 'PUT',
+      body: JSON.stringify({ sections }),
+    });
+    await Promise.all(
+      banners.map((b) =>
+        apiRequest('/cms/banners', {
+          method: 'POST',
+          body: JSON.stringify(b),
+        })
+      )
+    );
+  },
+
+  async upsertBanner(banner: Partial<PromoBannerConfig>) {
+    return apiRequest('/cms/banners', {
+      method: 'POST',
+      body: JSON.stringify(banner),
+    });
+  },
+
+  async deleteBanner(id: string) {
+    return apiRequest(`/cms/banners/${id}`, { method: 'DELETE' });
+  },
+
+  async upsertBlog(blog: Partial<BlogPost> & { published?: boolean }) {
+    return apiRequest('/cms/blogs', {
+      method: 'POST',
+      body: JSON.stringify(blog),
+    });
+  },
+
+  async deleteBlog(id: string) {
+    return apiRequest(`/cms/blogs/${id}`, { method: 'DELETE' });
+  },
+
+  async updateFeatureFlags(flags: FeatureFlags, _actorEmail: string) {
+    return apiRequest('/audit/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ featureFlags: flags }),
+    });
+  },
+
+  async updatePlatformSettings(patch: Record<string, unknown>) {
+    return apiRequest('/audit/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async upsertMasterItem(item: Record<string, unknown>) {
+    if (item.id) {
+      return apiRequest(`/masters/${item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(item),
+      });
+    }
+    return apiRequest('/masters', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  },
+
+  async deleteMasterItem(id: string) {
+    return apiRequest(`/masters/${id}`, { method: 'DELETE' });
+  },
+
+  async addBlacklist(
+    entry: Omit<BlacklistEntry, 'id' | 'addedAt'>,
+    _actorEmail: string
+  ) {
+    return apiRequest('/support/blacklist', {
+      method: 'POST',
+      body: JSON.stringify(entry),
+    });
+  },
+
+  async removeBlacklist(id: string) {
+    return apiRequest(`/support/blacklist/${id}`, { method: 'DELETE' });
+  },
+
+  async resolveTicket(
+    ticketId: string,
+    status: SupportTicket['status'],
+    _actorEmail: string
+  ) {
+    return apiRequest(`/support/tickets/${ticketId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  async updateTicketAdmin(ticketId: string, patch: Record<string, unknown>) {
+    return apiRequest(`/support/tickets/${ticketId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async replyTicket(ticketId: string, body: string, isInternal = false) {
+    return apiRequest(`/support/tickets/${ticketId}/replies`, {
+      method: 'POST',
+      body: JSON.stringify({ body, isInternal }),
+    });
+  },
+
+  async updateTransactionRefund(
+    txnId: string,
+    action: 'approve_refund' | 'reject_refund' | 'issue_credit_note',
+    reason: string
+  ) {
+    return apiRequest(`/billing/transactions/${txnId}/refund`, {
+      method: 'POST',
+      body: JSON.stringify({ action, reason }),
+    });
+  },
+
+  async updateCrmStage(leadId: string, stage: CrmLead['stage'], _actorEmail: string) {
+    return apiRequest('/billing/leads', {
+      method: 'POST',
+      body: JSON.stringify({ id: leadId, stage }),
+    });
+  },
+
+  async upsertCrmLead(lead: Record<string, unknown>) {
+    return apiRequest('/billing/leads', {
+      method: 'POST',
+      body: JSON.stringify(lead),
+    });
+  },
+
+  async broadcastNotification(_title: string, _body: string, _actorEmail: string) {
+    return { ok: true };
+  },
+};
+
+export const candidateService = {
+  async getFullProfile(): Promise<{ user: User; documents: CandidateDocumentItem[] }> {
+    return apiRequest('/candidate/profile');
+  },
+
+  async saveSection(
+    profilePatch: Record<string, unknown>,
+    userFields?: { name?: string; phone?: string }
+  ): Promise<User> {
+    return apiRequest('/candidate/profile/section', {
+      method: 'PATCH',
+      body: JSON.stringify({ profilePatch, userFields }),
+    });
+  },
+
+  async saveResumes(resumes: unknown[]): Promise<User> {
+    return apiRequest('/candidate/resumes', {
+      method: 'PUT',
+      body: JSON.stringify({ resumes }),
+    });
+  },
+
+  async listDocuments(): Promise<CandidateDocumentItem[]> {
+    return apiRequest('/candidate/documents');
+  },
+
+  async uploadDocument(payload: {
+    name: string;
+    category: CandidateDocumentItem['category'];
+    mimeType: string;
+    dataBase64: string;
+    expiryDate?: string;
+    sharedWithApplied?: boolean;
+  }): Promise<CandidateDocumentItem> {
+    return apiRequest('/candidate/documents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateDocument(
+    id: string,
+    patch: Partial<Pick<CandidateDocumentItem, 'name' | 'category' | 'expiryDate' | 'sharedWithApplied'>>
+  ): Promise<CandidateDocumentItem> {
+    return apiRequest(`/candidate/documents/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async deleteDocument(id: string): Promise<void> {
+    await apiRequest(`/candidate/documents/${id}`, { method: 'DELETE' });
+  },
+
+  async getSignedDownloadUrl(id: string): Promise<{ url: string; expiresAt: string }> {
+    return apiRequest(`/candidate/documents/${id}/signed-url`);
+  },
+};
+
+export interface ResdexCandidateSummary {
+  id: string;
+  name: string;
+  avatarInitials: string;
+  avatarColor: string;
+  photoUrl?: string;
+  headline: string;
+  currentDesignation: string;
+  currentCompany: string;
+  employmentStatus: string;
+  jobSearchStatus: string;
+  experienceYears: number;
+  currentDistrict: string;
+  preferredLocations: string[];
+  currentSalary: number;
+  expectedSalary: number;
+  noticePeriod: string;
+  highestQualification: string;
+  skills: string[];
+  workMode: string;
+  industry: string;
+  completenessPercent: number;
+  hasResume: boolean;
+  updatedAt: string;
+  matchScore?: number;
+  matchBreakdown?: Record<string, number>;
+  matchReasons?: string[];
+}
+
+export interface ResdexCandidateFull extends ResdexCandidateSummary {
+  state: string;
+  summary: string;
+  functionalArea: string;
+  employmentType: string;
+  languages: string[];
+  phone: string;
+  email: string;
+  contactUnlocked: boolean;
+  workExperience: Record<string, unknown>[];
+  educationList: Record<string, unknown>[];
+  projects: Record<string, unknown>[];
+  certificationsList: Record<string, unknown>[];
+  achievements: Record<string, unknown>[];
+  resumes: { id: string; name: string; sizeKb?: number; uploadedAt?: string }[];
+}
+
+export interface RecruiterFolder {
+  id: string;
+  name: string;
+  candidateIds: string[];
+  createdAt: string;
+}
+
+export interface SavedSearchItem {
+  id: string;
+  name: string;
+  filters: Record<string, unknown>;
+  createdAt: string;
+}
+
+export const recruiterService = {
+  async getDashboardStats(): Promise<{
+    discoverableCandidates: number;
+    shortlistedCount: number;
+    contactedCount: number;
+    interviewsCount: number;
+    recentViewsCount: number;
+  }> {
+    return apiRequest('/recruiter/dashboard-stats');
+  },
+
+  async searchCandidates(filters: Record<string, unknown>): Promise<{
+    items: ResdexCandidateSummary[];
+    total: number;
+    page: number;
+    totalPages: number;
+    companyVerified: boolean;
+  }> {
+    return apiRequest('/recruiter/candidates/search', {
+      method: 'POST',
+      body: JSON.stringify(filters),
+    });
+  },
+
+  async getCandidateProfile(id: string): Promise<{
+    candidate: ResdexCandidateFull;
+    note: string;
+    folderIds: string[];
+    companyVerified: boolean;
+  }> {
+    return apiRequest(`/recruiter/candidates/${id}`);
+  },
+
+  async getJobRecommendations(jobId: string): Promise<{
+    jobTitle: string;
+    items: ResdexCandidateSummary[];
+  }> {
+    return apiRequest(`/recruiter/jobs/${jobId}/recommendations`);
+  },
+
+  async bulkShortlist(jobId: string, candidateIds: string[]): Promise<{ shortlisted: number }> {
+    return apiRequest('/recruiter/candidates/bulk-shortlist', {
+      method: 'POST',
+      body: JSON.stringify({ jobId, candidateIds }),
+    });
+  },
+
+  async listFolders(): Promise<RecruiterFolder[]> {
+    return apiRequest('/recruiter/folders');
+  },
+
+  async createFolder(name: string): Promise<RecruiterFolder> {
+    return apiRequest('/recruiter/folders', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  async toggleCandidateInFolder(folderId: string, candidateId: string): Promise<RecruiterFolder> {
+    return apiRequest(`/recruiter/folders/${folderId}/candidates`, {
+      method: 'POST',
+      body: JSON.stringify({ candidateId }),
+    });
+  },
+
+  async deleteFolder(folderId: string): Promise<void> {
+    await apiRequest(`/recruiter/folders/${folderId}`, { method: 'DELETE' });
+  },
+
+  async saveNote(candidateId: string, note: string): Promise<void> {
+    await apiRequest(`/recruiter/notes/${candidateId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ note }),
+    });
+  },
+
+  async listSavedSearches(): Promise<SavedSearchItem[]> {
+    return apiRequest('/recruiter/saved-searches');
+  },
+
+  async createSavedSearch(name: string, filters: Record<string, unknown>): Promise<SavedSearchItem> {
+    return apiRequest('/recruiter/saved-searches', {
+      method: 'POST',
+      body: JSON.stringify({ name, filters }),
+    });
+  },
+
+  async deleteSavedSearch(id: string): Promise<void> {
+    await apiRequest(`/recruiter/saved-searches/${id}`, { method: 'DELETE' });
+  },
+
+  async listRecentViews(): Promise<ResdexCandidateSummary[]> {
+    return apiRequest('/recruiter/recent-views');
+  },
+};

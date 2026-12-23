@@ -1,0 +1,39 @@
+import mongoose, { Schema } from 'mongoose';
+import { baseSchemaOptions } from '../../core/schemaOptions';
+
+const CompanySchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true, index: true },
+    name: { type: String, required: true, index: true },
+    sector: { type: String, required: true, index: true },
+    size: { type: String, default: '11-50' },
+    state: { type: String, enum: ['AP', 'TS'], required: true, index: true },
+    district: { type: String, required: true, index: true },
+    address: { type: String, default: '' },
+    website: { type: String },
+    description: { type: String, default: '' },
+    perks: { type: [String], default: [] },
+    logoInitials: { type: String, default: 'CO' },
+    logoColor: { type: String, default: '#275DF5' },
+    rating: { type: Number, default: 4.0 },
+    reviewCount: { type: Number, default: 0 },
+    verificationStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'needs_info', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+    verificationNotes: { type: String },
+    gstin: { type: String },
+    cin: { type: String },
+    pan: { type: String },
+    planName: { type: String, default: 'Free Starter' },
+    jobCreditsRemaining: { type: Number, default: 2 },
+    teamMembers: { type: [Schema.Types.Mixed], default: [] },
+  },
+  baseSchemaOptions
+);
+
+export const CompanyModel =
+  mongoose.models.Company || mongoose.model('Company', CompanySchema);
+

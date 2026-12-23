@@ -1,0 +1,148 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireAuth } from '../../core/middleware/auth';
+import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
+import { asyncHandler, validateBody } from '../../core/middleware/validate';
+import { userService } from './user.service';
+
+export const userRouter = Router();
+
+// Candidate search for Employers & Admins
+userRouter.get(
+  '/candidates',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const candidates = await userService.searchCandidates({
+      q: req.query.q as string | undefined,
+      district: req.query.district as string | undefined,
+      skill: req.query.skill as string | undefined,
+    });
+    res.json(candidates);
+  })
+);
+
+// Update own seeker profile
+userRouter.patch(
+  '/me/profile',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const updated = await userService.updateSeekerProfile(req.auth!.userId, req.body || {});
+    res.json(updated);
+  })
+);
+
+// Update own preferences (language, consents)
+userRouter.patch(
+  '/me/preferences',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const allowed: Record<string, unknown> = {};
+    if (req.body?.language) allowed.language = req.body.language;
+    if (req.body?.consent) allowed.consent = req.body.consent;
+    if (req.body?.consents) allowed.consent = req.body.consents;
+    if (req.body?.name) allowed.name = req.body.name;
+    if (req.body?.savedJobIds) allowed.savedJobIds = req.body.savedJobIds;
+    if (req.body?.resumes) allowed.resumes = req.body.resumes;
+    if (req.body?.recentlyViewedJobIds) allowed.recentlyViewedJobIds = req.body.recentlyViewedJobIds;
+    if (req.body?.followedCompanyIds) allowed.followedCompanyIds = req.body.followedCompanyIds;
+    const updated = await userService.updateUser(req.auth!.userId, allowed, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.role,
+    });
+    res.json(updated);
+  })
+);
+
+// Admin User Management endpoints
+userRouter.get(
+  '/',
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(async (req, res) => {
+    const result = await userService.listUsers({
+      q: req.query.q as string | undefined,
+      role: req.query.role as string | undefined,
+      blocked: req.query.blocked as string | undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      limit: req.query.limit ? Number(req.query.limit) : 25,
+    });
+    res.json(result);
+  })
+);
+
+const createUserSchema = z.object({
+  name: z.string().min(2),
+  email: z.string().email(),
+  phone: z.string().optional(),
+  role: z.enum(['jobseeker', 'employer', 'agency', 'admin']),
+  adminSubRole: z.string().optional(),
+  password: z.string().min(6).optional(),
+  verified: z.boolean().optional(),
+  companyId: z.string().optional(),
+});
+
+userRouter.post(
+  '/',
+  requireAuth,
+  requireAdminSubRole('super_admin'),
+  validateBody(createUserSchema),
+  asyncHandler(async (req, res) => {
+    const created = await userService.createUser(req.body, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.status(201).json(created);
+  })
+);
+
+userRouter.patch(
+  '/:id',
+  requireAuth,
+  requireAdminSubRole('super_admin'),
+  asyncHandler(async (req, res) => {
+    const updated = await userService.updateUser(String(req.params.id), req.body || {}, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.json(updated);
+  })
+);
+
+userRouter.post(
+  '/:id/block',
+  requireAuth,
+  requireRole('admin'),
+  asyncHandler(async (req, res) => {
+    const { blocked, reason } = req.body || {};
+    const updated = await userService.toggleBlock(
+      String(req.params.id),
+      Boolean(blocked),
+      reason,
+      {
+        id: req.auth!.userId,
+        email: req.auth!.email,
+        role: req.auth!.adminSubRole || req.auth!.role,
+      }
+    );
+    res.json(updated);
+  })
+);
+
+userRouter.post(
+  '/:id/revoke-sessions',
+  requireAuth,
+  requireAdminSubRole('super_admin'),
+  asyncHandler(async (req, res) => {
+    const updated = await userService.revokeSessions(String(req.params.id), {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.json(updated);
+  })
+);
+

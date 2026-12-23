@@ -1,0 +1,139 @@
+import { Router } from 'express';
+import { requireAuth } from '../../core/middleware/auth';
+import { requireAdminSubRole } from '../../core/middleware/rbac';
+import { asyncHandler } from '../../core/middleware/validate';
+import { cmsService } from './cms.service';
+
+export const cmsRouter = Router();
+
+cmsRouter.get(
+  '/sections',
+  asyncHandler(async (_req, res) => {
+    res.json(await cmsService.listSections());
+  })
+);
+
+cmsRouter.put(
+  '/sections',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'content_editor'),
+  asyncHandler(async (req, res) => {
+    const saved = await cmsService.saveSections(req.body?.sections || [], {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.json(saved);
+  })
+);
+
+cmsRouter.get(
+  '/banners',
+  asyncHandler(async (_req, res) => {
+    res.json(await cmsService.listBanners());
+  })
+);
+
+cmsRouter.post(
+  '/banners',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'content_editor'),
+  asyncHandler(async (req, res) => {
+    const saved = await cmsService.upsertBanner(req.body || {}, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.status(201).json(saved);
+  })
+);
+
+cmsRouter.delete(
+  '/banners/:id',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'content_editor'),
+  asyncHandler(async (req, res) => {
+    res.json(await cmsService.deleteBanner(String(req.params.id)));
+  })
+);
+
+cmsRouter.get(
+  '/blogs',
+  asyncHandler(async (req, res) => {
+    res.json(await cmsService.listBlogs(req.query.all === 'true'));
+  })
+);
+
+cmsRouter.post(
+  '/blogs',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'content_editor'),
+  asyncHandler(async (req, res) => {
+    const saved = await cmsService.upsertBlog(req.body || {}, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.status(201).json(saved);
+  })
+);
+
+cmsRouter.delete(
+  '/blogs/:id',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'content_editor'),
+  asyncHandler(async (req, res) => {
+    res.json(await cmsService.deleteBlog(String(req.params.id)));
+  })
+);
+
+cmsRouter.get(
+  '/reviews',
+  asyncHandler(async (req, res) => {
+    res.json(
+      await cmsService.listReviews(
+        req.query.companyId as string | undefined,
+        req.query.all === 'true'
+      )
+    );
+  })
+);
+
+cmsRouter.post(
+  '/reviews',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await cmsService.createReview(req.body || {}));
+  })
+);
+
+cmsRouter.patch(
+  '/reviews/:id/moderate',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'moderator'),
+  asyncHandler(async (req, res) => {
+    res.json(await cmsService.moderateReview(String(req.params.id), req.body?.moderationStatus));
+  })
+);
+
+cmsRouter.get(
+  '/interviews',
+  asyncHandler(async (req, res) => {
+    res.json(
+      await cmsService.listInterviews(
+        req.query.companyId as string | undefined,
+        req.query.all === 'true'
+      )
+    );
+  })
+);
+
+cmsRouter.patch(
+  '/interviews/:id/moderate',
+  requireAuth,
+  requireAdminSubRole('super_admin', 'moderator'),
+  asyncHandler(async (req, res) => {
+    res.json(await cmsService.moderateInterview(String(req.params.id), req.body?.moderationStatus));
+  })
+);
+

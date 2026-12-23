@@ -1,0 +1,41 @@
+import mongoose, { Schema } from 'mongoose';
+import { baseSchemaOptions } from '../../core/schemaOptions';
+
+const CandidateDocumentSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true, index: true },
+    userId: { type: String, required: true, index: true },
+    name: { type: String, required: true },
+    category: {
+      type: String,
+      enum: [
+        'identity',
+        'education',
+        'employment',
+        'certification',
+        'licence',
+        'resume',
+        'other',
+      ],
+      default: 'other',
+      index: true,
+    },
+    mimeType: { type: String, required: true },
+    sizeKb: { type: Number, required: true },
+    dataBase64: { type: String, required: true, select: false },
+    expiryDate: { type: String },
+    verificationStatus: {
+      type: String,
+      enum: ['unverified', 'pending', 'verified'],
+      default: 'unverified',
+    },
+    sharedWithApplied: { type: Boolean, default: false },
+    uploadedAt: { type: String, default: () => new Date().toISOString() },
+  },
+  baseSchemaOptions
+);
+
+export const CandidateDocumentModel =
+  mongoose.models.CandidateDocument ||
+  mongoose.model('CandidateDocument', CandidateDocumentSchema);
+

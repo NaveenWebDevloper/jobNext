@@ -1,0 +1,671 @@
+import { computeProfileCompleteness } from '../../../src/utils/domainLogic';
+import { AppError } from '../../core/errors';
+import { eventBus } from '../../core/events';
+import { ApplicationModel } from '../applications/application.model';
+import { CompanyModel } from '../companies/company.model';
+import { JobModel } from '../jobs/job.model';
+import { UserModel } from '../users/user.model';
+import { buildBooleanMatcher } from './booleanParser';
+import {
+  CandidateViewLogModel,
+  RecruiterFolderModel,
+  RecruiterNoteModel,
+  SavedSearchModel,
+} from './recruiter.model';
+
+export interface ResdexSearchFilters {
+  keywords?: string;
+  designation?: string;
+  expMin?: number;
+  expMax?: number;
+  currentLocation?: string;
+  preferredLocation?: string;
+  currentSalaryMin?: number;
+  currentSalaryMax?: number;
+  expectedSalaryMin?: number;
+  expectedSalaryMax?: number;
+  noticePeriod?: string;
+  qualification?: string;
+  specialization?: string;
+  currentCompany?: string;
+  previousCompany?: string;
+  industry?: string;
+  functionalArea?: string;
+  employmentType?: string;
+  workMode?: string;
+  jobSearchStatus?: string;
+  skills?: string[];
+  updatedWithinDays?: number;
+  page?: number;
+  limit?: number;
+}
+
+function buildSearchableText(u: Record<string, unknown>): string {
+  const p = (u.profile as Record<string, unknown>) || {};
+  const prof = (p.professionalInfo as Record<string, unknown>) || {};
+  const skills = Array.isArray(p.skills)
+    ? p.skills.map((s) => (typeof s === 'string' ? s : (s as Record<string, unknown>).name || '')).join(' ')
+    : '';
+  const exps = Array.isArray(p.workExperience)
+    ? p.workExperience
+        .map((e) => {
+          const ex = e as Record<string, unknown>;
+          return `${ex.companyName || ''} ${ex.designation || ''} ${ex.responsibilities || ''} ${(ex.skillsUsed as string[] || []).join(' ')}`;
+        })
+        .join(' ')
+    : '';
+  const edus = Array.isArray(p.educationList)
+    ? p.educationList
+        .map((e) => {
+          const ed = e as Record<string, unknown>;
+          return `${ed.qualification || ''} ${ed.degree || ''} ${ed.specialization || ''} ${ed.institution || ''}`;
+        })
+        .join(' ')
+    : '';
+  const projs = Array.isArray(p.projects)
+    ? p.projects
+        .map((pr) => {
+          const pj = pr as Record<string, unknown>;
+          return `${pj.title || ''} ${pj.description || ''} ${(pj.technologies as string[] || []).join(' ')}`;
+        })
+        .join(' ')
+    : '';
+
+  return [
+    u.name,
+    p.headline,
+    p.trade,
+    prof.summary,
+    prof.currentCompany,
+    prof.currentDesignation,
+    prof.industry,
+    prof.functionalArea,
+    skills,
+    exps,
+    edus,
+    projs,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+function sanitizeCandidateSummary(u: Record<string, unknown>, companyVerified: boolean) {
+  const p = (u.profile as Record<string, unknown>) || {};
+  const prof = (p.professionalInfo as Record<string, unknown>) || {};
+  const jp = (p.jobPreferences as Record<string, unknown>) || {};
+  const ps = (p.privacySettings as Record<string, unknown>) || {};
+  const pi = (p.personalInfo as Record<string, unknown>) || {};
+
+  const completeness = computeProfileCompleteness(u as never);
+  const showResume = companyVerified && (ps.showResume !== false);
+  const resumes = Array.isArray(u.resumes) ? u.resumes : [];
+
+  const eduList = Array.isArray(p.educationList) ? (p.educationList as Record<string, unknown>[]) : [];
+  const topEdu = eduList[0];
+
+  return {
+    id: String(u.id),
+    name: String(u.name || 'Candidate'),
+    avatarInitials: String(u.avatarInitials || 'CN'),
+    avatarColor: String(u.avatarColor || '#275DF5'),
+    photoUrl: (p.photoUrl as string) || (u.avatarUrl as string) || undefined,
+    headline: String(p.headline || ''),
+    currentDesignation: String(prof.currentDesignation || ''),
+    currentCompany: String(prof.currentCompany || ''),
+    employmentStatus: String(prof.employmentStatus || (p.seekerCategory === 'fresher' ? 'fresher' : 'employed')),
+    jobSearchStatus: String(jp.jobSearchStatus || 'actively_looking'),
+    experienceYears: Number(p.experienceYears || 0),
+    currentDistrict: String(pi.currentCity || p.currentDistrict || 'Hyderabad'),
+    preferredLocations: (jp.preferredLocations as string[]) || (p.preferredDistricts as string[]) || [],
+    currentSalary: Number(prof.currentSalary || 0),
+    expectedSalary: Number(jp.expectedSalary || prof.expectedSalary || p.expectedSalaryMin || 0),
+    noticePeriod: String(p.noticePeriod || 'Immediate'),
+    highestQualification: topEdu
+      ? `${topEdu.degree || topEdu.qualification}${topEdu.specialization ? ` ${topEdu.specialization}` : ''}`
+      : String(p.qualification || 'Degree'),
+    skills: Array.isArray(p.skills)
+      ? p.skills.map((s) => (typeof s === 'string' ? s : String((s as Record<string, unknown>).name || '')))
+      : [],
+    workMode: String(jp.workMode || 'onsite'),
+    industry: String(prof.industry || ''),
+    completenessPercent: completeness.percent,
+    hasResume: resumes.length > 0 && showResume,
+    updatedAt: String(p.updatedAt || u.createdAt || ''),
+  };
+}
+
+function sanitizeCandidateFull(u: Record<string, unknown>, companyVerified: boolean) {
+  const summary = sanitizeCandidateSummary(u, companyVerified);
+  const p = (u.profile as Record<string, unknown>) || {};
+  const prof = (p.professionalInfo as Record<string, unknown>) || {};
+  const ps = (p.privacySettings as Record<string, unknown>) || {};
+  const pi = (p.personalInfo as Record<string, unknown>) || {};
+
+  const canSeePhone = companyVerified && ps.showPhone === true;
+  const canSeeEmail = companyVerified && ps.showEmail !== false;
+  const canSeeResume = companyVerified && ps.showResume !== false;
+
+  return {
+    ...summary,
+    state: String(pi.state || 'TS'),
+    summary: String(prof.summary || ''),
+    functionalArea: String(prof.functionalArea || ''),
+    employmentType: String(prof.employmentType || 'full-time'),
+    languages: (p.languages as string[]) || [],
+    phone: canSeePhone ? String(u.phone || 'Not provided') : 'Hidden by candidate privacy',
+    email: canSeeEmail ? String(u.email || '') : 'Hidden by candidate privacy',
+    contactUnlocked: canSeePhone || canSeeEmail,
+    workExperience: Array.isArray(p.workExperience) ? p.workExperience : [],
+    educationList: Array.isArray(p.educationList) ? p.educationList : [],
+    projects: Array.isArray(p.projects) ? p.projects : [],
+    certificationsList: Array.isArray(p.certificationsList) ? p.certificationsList : [],
+    achievements: Array.isArray(p.achievements) ? p.achievements : [],
+    resumes: canSeeResume && Array.isArray(u.resumes) ? u.resumes : [],
+  };
+}
+
+/**
+ * Weighted Candidate-to-Job Matching Engine:
+ * Skills (30%) + Experience (20%) + Designation (15%) + Location (10%) +
+ * Education (10%) + Salary (10%) + Notice Period (5%) = 100%
+ */
+export function computeCandidateJobMatch(
+  u: Record<string, unknown>,
+  job: Record<string, unknown>
+): { score: number; breakdown: Record<string, number>; reasons: string[] } {
+  const p = (u.profile as Record<string, unknown>) || {};
+  const prof = (p.professionalInfo as Record<string, unknown>) || {};
+  const jp = (p.jobPreferences as Record<string, unknown>) || {};
+
+  const candSkills = Array.isArray(p.skills)
+    ? p.skills.map((s) => (typeof s === 'string' ? s : String((s as Record<string, unknown>).name || '')).toLowerCase())
+    : [];
+  const jobSkills = Array.isArray(job.skills) ? job.skills.map((s) => String(s).toLowerCase()) : [];
+
+  // 1. Skills (30%)
+  const matchedSkills = jobSkills.filter((js) =>
+    candSkills.some((cs) => cs.includes(js) || js.includes(cs))
+  );
+  const skillsScore =
+    jobSkills.length > 0 ? Math.round((matchedSkills.length / jobSkills.length) * 30) : 20;
+
+  // 2. Experience (20%)
+  const exp = Number(p.experienceYears || 0);
+  const expMin = Number(job.experienceMin || 0);
+  const expMax = Number(job.experienceMax || 10);
+  let expScore = 0;
+  if (exp >= expMin && exp <= expMax) expScore = 20;
+  else if (Math.abs(exp - expMin) <= 1 || Math.abs(exp - expMax) <= 1) expScore = 13;
+  else expScore = 5;
+
+  // 3. Designation / Headline (15%)
+  const jobTitle = String(job.title || '').toLowerCase();
+  const candTitle = `${p.headline || ''} ${prof.currentDesignation || ''}`.toLowerCase();
+  const titleWords = jobTitle.split(/\s+/).filter((w) => w.length > 2);
+  const titleHits = titleWords.filter((w) => candTitle.includes(w)).length;
+  const designationScore =
+    titleWords.length > 0 ? Math.min(15, Math.round((titleHits / titleWords.length) * 15)) : 8;
+
+  // 4. Location (10%)
+  const jobDistrict = String(job.district || '').toLowerCase();
+  const candDistrict = String(p.currentDistrict || '').toLowerCase();
+  const prefLocs = ((jp.preferredLocations as string[]) || (p.preferredDistricts as string[]) || []).map((l) =>
+    l.toLowerCase()
+  );
+  const locScore =
+    candDistrict === jobDistrict || prefLocs.includes(jobDistrict)
+      ? 10
+      : jp.willingToRelocate
+        ? 6
+        : 2;
+
+  // 5. Education (10%)
+  const jobQual = String(job.qualification || '').toLowerCase();
+  const candQual = String(p.qualification || '').toLowerCase();
+  const eduScore = !jobQual || candQual === jobQual ? 10 : 6;
+
+  // 6. Salary (10%)
+  const jobMaxSal = Number(job.salaryMax || 0);
+  const candExpSal = Number(jp.expectedSalary || prof.expectedSalary || p.expectedSalaryMin || 0);
+  let salaryScore = 8;
+  if (jobMaxSal > 0 && candExpSal > 0) {
+    if (candExpSal <= jobMaxSal) salaryScore = 10;
+    else if (candExpSal <= jobMaxSal * 1.2) salaryScore = 6;
+    else salaryScore = 2;
+  }
+
+  // 7. Notice Period (5%)
+  const np = String(p.noticePeriod || 'Immediate');
+  const noticeScore = np === 'Immediate' || np === '15 Days' ? 5 : 3;
+
+  const total = Math.min(
+    99,
+    skillsScore + expScore + designationScore + locScore + eduScore + salaryScore + noticeScore
+  );
+
+  const reasons: string[] = [];
+  if (matchedSkills.length > 0) reasons.push(`${matchedSkills.length}/${jobSkills.length} key skills match`);
+  if (expScore === 20) reasons.push('Experience fits range');
+  if (locScore === 10) reasons.push('Location match');
+  if (salaryScore < 6) reasons.push('Salary expectation above budget');
+
+  return {
+    score: total,
+    breakdown: {
+      skills: skillsScore,
+      experience: expScore,
+      designation: designationScore,
+      location: locScore,
+      education: eduScore,
+      salary: salaryScore,
+      notice: noticeScore,
+    },
+    reasons,
+  };
+}
+
+async function isCompanyVerified(companyId?: string): Promise<boolean> {
+  if (!companyId) return false;
+  const comp = await CompanyModel.findOne({ id: companyId }).lean();
+  return Boolean(comp && (comp as Record<string, unknown>).verificationStatus === 'approved');
+}
+
+export const recruiterService = {
+  async searchCandidates(filters: ResdexSearchFilters, companyId?: string) {
+    const verified = await isCompanyVerified(companyId);
+
+    // Base MongoDB query: active jobseekers who allow search discovery
+    const mongoQuery: Record<string, unknown> = {
+      role: 'jobseeker',
+      blocked: false,
+      'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
+      'profile.privacySettings.profileVisibility': { $nin: ['hidden', 'applied_only'] },
+    };
+
+    if (filters.expMin !== undefined || filters.expMax !== undefined) {
+      const expCond: Record<string, number> = {};
+      if (filters.expMin !== undefined && !Number.isNaN(filters.expMin)) expCond.$gte = filters.expMin;
+      if (filters.expMax !== undefined && !Number.isNaN(filters.expMax)) expCond.$lte = filters.expMax;
+      if (Object.keys(expCond).length > 0) mongoQuery['profile.experienceYears'] = expCond;
+    }
+
+    if (filters.currentLocation?.trim()) {
+      mongoQuery['profile.currentDistrict'] = {
+        $regex: filters.currentLocation.trim(),
+        $options: 'i',
+      };
+    }
+
+    if (filters.noticePeriod && filters.noticePeriod !== 'all') {
+      mongoQuery['profile.noticePeriod'] = filters.noticePeriod;
+    }
+
+    if (filters.updatedWithinDays && filters.updatedWithinDays > 0) {
+      const cutoff = new Date(Date.now() - filters.updatedWithinDays * 86400000).toISOString();
+      mongoQuery['profile.updatedAt'] = { $gte: cutoff };
+    }
+
+    const rawUsers = await UserModel.find(mongoQuery).limit(300).lean();
+    const boolMatcher = buildBooleanMatcher(filters.keywords || '');
+
+    const filtered = rawUsers.filter((doc) => {
+      const u = doc as Record<string, unknown>;
+      const p = (u.profile as Record<string, unknown>) || {};
+      const prof = (p.professionalInfo as Record<string, unknown>) || {};
+      const jp = (p.jobPreferences as Record<string, unknown>) || {};
+      const eduList = Array.isArray(p.educationList) ? (p.educationList as Record<string, unknown>[]) : [];
+      const exps = Array.isArray(p.workExperience) ? (p.workExperience as Record<string, unknown>[]) : [];
+
+      if (filters.keywords?.trim() && !boolMatcher(buildSearchableText(u))) return false;
+
+      if (filters.designation?.trim()) {
+        const d = filters.designation.trim().toLowerCase();
+        const hay = `${p.headline || ''} ${prof.currentDesignation || ''}`.toLowerCase();
+        if (!hay.includes(d)) return false;
+      }
+
+      if (filters.preferredLocation?.trim()) {
+        const pl = filters.preferredLocation.trim().toLowerCase();
+        const locs = ((jp.preferredLocations as string[]) || (p.preferredDistricts as string[]) || []).map((x) =>
+          x.toLowerCase()
+        );
+        if (!locs.some((l) => l.includes(pl))) return false;
+      }
+
+      if (filters.currentSalaryMin !== undefined && Number(prof.currentSalary || 0) < filters.currentSalaryMin) {
+        return false;
+      }
+      if (filters.currentSalaryMax !== undefined && Number(prof.currentSalary || 0) > filters.currentSalaryMax) {
+        return false;
+      }
+
+      const expSal = Number(jp.expectedSalary || prof.expectedSalary || p.expectedSalaryMin || 0);
+      if (filters.expectedSalaryMin !== undefined && expSal < filters.expectedSalaryMin) return false;
+      if (filters.expectedSalaryMax !== undefined && expSal > filters.expectedSalaryMax) return false;
+
+      if (filters.qualification?.trim()) {
+        const q = filters.qualification.trim().toLowerCase();
+        const matchEdu =
+          String(p.qualification || '').toLowerCase().includes(q) ||
+          eduList.some((e) => `${e.qualification || ''} ${e.degree || ''}`.toLowerCase().includes(q));
+        if (!matchEdu) return false;
+      }
+
+      if (filters.specialization?.trim()) {
+        const sp = filters.specialization.trim().toLowerCase();
+        if (!eduList.some((e) => String(e.specialization || '').toLowerCase().includes(sp))) return false;
+      }
+
+      if (filters.currentCompany?.trim()) {
+        const cc = filters.currentCompany.trim().toLowerCase();
+        if (!String(prof.currentCompany || '').toLowerCase().includes(cc)) return false;
+      }
+
+      if (filters.previousCompany?.trim()) {
+        const pc = filters.previousCompany.trim().toLowerCase();
+        if (!exps.some((e) => String(e.companyName || '').toLowerCase().includes(pc))) return false;
+      }
+
+      if (filters.industry?.trim()) {
+        const ind = filters.industry.trim().toLowerCase();
+        if (!String(prof.industry || '').toLowerCase().includes(ind)) return false;
+      }
+
+      if (filters.functionalArea?.trim()) {
+        const fa = filters.functionalArea.trim().toLowerCase();
+        if (!String(prof.functionalArea || '').toLowerCase().includes(fa)) return false;
+      }
+
+      if (filters.employmentType && filters.employmentType !== 'all') {
+        if (String(prof.employmentType || 'full-time') !== filters.employmentType) return false;
+      }
+
+      if (filters.workMode && filters.workMode !== 'all') {
+        if (String(jp.workMode || 'onsite') !== filters.workMode) return false;
+      }
+
+      if (filters.jobSearchStatus && filters.jobSearchStatus !== 'all') {
+        if (String(jp.jobSearchStatus || 'actively_looking') !== filters.jobSearchStatus) return false;
+      }
+
+      if (filters.skills && filters.skills.length > 0) {
+        const candSkills = Array.isArray(p.skills)
+          ? p.skills.map((s) => (typeof s === 'string' ? s : String((s as Record<string, unknown>).name || '')).toLowerCase())
+          : [];
+        const hasAll = filters.skills.every((reqSkill) =>
+          candSkills.some((cs) => cs.includes(reqSkill.toLowerCase()))
+        );
+        if (!hasAll) return false;
+      }
+
+      return true;
+    });
+
+    const page = Math.max(1, filters.page || 1);
+    const limit = Math.min(50, Math.max(1, filters.limit || 12));
+    const total = filtered.length;
+    const paged = filtered.slice((page - 1) * limit, page * limit);
+
+    return {
+      items: paged.map((u) => sanitizeCandidateSummary(u as Record<string, unknown>, verified)),
+      total,
+      page,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      companyVerified: verified,
+    };
+  },
+
+  async getCandidateFullProfile(candidateId: string, recruiterUserId: string, companyId?: string) {
+    const user = await UserModel.findOne({ id: candidateId, role: 'jobseeker', blocked: false }).lean();
+    if (!user) throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
+
+    const u = user as Record<string, unknown>;
+    const p = (u.profile as Record<string, unknown>) || {};
+    const ps = (p.privacySettings as Record<string, unknown>) || {};
+    if (ps.profileVisibility === 'hidden' || p.privacyMode === 'hidden') {
+      throw new AppError('Candidate profile is private', 403, 'PROFILE_PRIVATE');
+    }
+
+    const verified = await isCompanyVerified(companyId);
+
+    if (companyId) {
+      await CandidateViewLogModel.create({
+        id: `view-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        companyId,
+        recruiterUserId,
+        candidateId,
+        action: 'profile_view',
+        viewedAt: new Date().toISOString(),
+      });
+    }
+
+    const [noteDoc, folders] = await Promise.all([
+      companyId ? RecruiterNoteModel.findOne({ companyId, candidateId }).lean() : null,
+      companyId ? RecruiterFolderModel.find({ companyId, candidateIds: candidateId }).lean() : [],
+    ]);
+
+    return {
+      candidate: sanitizeCandidateFull(u, verified),
+      note: noteDoc ? String((noteDoc as Record<string, unknown>).note || '') : '',
+      folderIds: folders.map((f) => String((f as Record<string, unknown>).id)),
+      companyVerified: verified,
+    };
+  },
+
+  async getJobRecommendations(jobId: string, companyId?: string) {
+    const job = await JobModel.findOne({ id: jobId }).lean();
+    if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    const verified = await isCompanyVerified(companyId);
+
+    const candidates = await UserModel.find({
+      role: 'jobseeker',
+      blocked: false,
+      'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
+    })
+      .limit(200)
+      .lean();
+
+    const ranked = candidates
+      .map((u) => {
+        const doc = u as Record<string, unknown>;
+        const match = computeCandidateJobMatch(doc, job as Record<string, unknown>);
+        return {
+          ...sanitizeCandidateSummary(doc, verified),
+          matchScore: match.score,
+          matchBreakdown: match.breakdown,
+          matchReasons: match.reasons,
+        };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, 25);
+
+    return { jobTitle: (job as Record<string, unknown>).title, items: ranked };
+  },
+
+  async getDashboardStats(companyId?: string) {
+    const [discoverableCandidates, applications, recentViews] = await Promise.all([
+      UserModel.countDocuments({
+        role: 'jobseeker',
+        blocked: false,
+        'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
+      }),
+      companyId ? ApplicationModel.find({ companyId }).lean() : [],
+      companyId ? CandidateViewLogModel.countDocuments({ companyId }) : 0,
+    ]);
+
+    const apps = applications as Record<string, unknown>[];
+    return {
+      discoverableCandidates,
+      shortlistedCount: apps.filter((a) => a.status === 'shortlisted').length,
+      contactedCount: apps.filter((a) => a.status !== 'applied').length,
+      interviewsCount: apps.filter((a) => a.status === 'interview').length,
+      recentViewsCount: recentViews,
+    };
+  },
+
+  async bulkShortlist(
+    jobId: string,
+    candidateIds: string[],
+    companyId: string,
+    recruiterUserId: string
+  ) {
+    const job = await JobModel.findOne({ id: jobId }).lean();
+    if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    const j = job as Record<string, unknown>;
+    const now = new Date().toISOString();
+
+    let count = 0;
+    for (const seekerId of candidateIds) {
+      const seeker = await UserModel.findOne({ id: seekerId }).lean();
+      if (!seeker) continue;
+      const s = seeker as Record<string, unknown>;
+      const existing = await ApplicationModel.findOne({ jobId, seekerId });
+      if (existing) {
+        existing.status = 'shortlisted';
+        existing.updatedAt = now;
+        await existing.save();
+      } else {
+        await ApplicationModel.create({
+          id: `app-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          jobId,
+          jobTitle: String(j.title),
+          companyId,
+          companyName: String(j.companyName),
+          seekerId,
+          seekerName: String(s.name),
+          seekerPhone: String(s.phone || ''),
+          status: 'shortlisted',
+          matchScore: computeCandidateJobMatch(s, j).score,
+          timeline: [{ status: 'shortlisted', label: 'Shortlisted by recruiter', at: now }],
+          appliedAt: now,
+          updatedAt: now,
+        });
+      }
+      eventBus.emitNotification({
+        userId: seekerId,
+        title: `Shortlisted by ${j.companyName}`,
+        body: `You have been shortlisted for ${j.title}!`,
+        type: 'application',
+        link: '/dashboard/applications',
+      });
+      count++;
+    }
+
+    await CandidateViewLogModel.create({
+      id: `view-${Date.now()}`,
+      companyId,
+      recruiterUserId,
+      candidateId: candidateIds[0] || 'bulk',
+      action: 'shortlist',
+      viewedAt: now,
+    });
+
+    return { shortlisted: count };
+  },
+
+  async listFolders(companyId: string) {
+    const docs = await RecruiterFolderModel.find({ companyId }).sort({ createdAt: -1 }).lean();
+    return docs.map(({ _id, __v, ...rest }) => rest);
+  },
+
+  async createFolder(companyId: string, recruiterUserId: string, name: string) {
+    const doc = await RecruiterFolderModel.create({
+      id: `fld-${Date.now()}`,
+      companyId,
+      recruiterUserId,
+      name: name.trim(),
+      candidateIds: [],
+      createdAt: new Date().toISOString(),
+    });
+    return doc.toJSON();
+  },
+
+  async toggleCandidateInFolder(folderId: string, companyId: string, candidateId: string) {
+    const folder = await RecruiterFolderModel.findOne({ id: folderId, companyId });
+    if (!folder) throw new AppError('Folder not found', 404, 'FOLDER_NOT_FOUND');
+    const exists = folder.candidateIds.includes(candidateId);
+    if (exists) {
+      folder.candidateIds = folder.candidateIds.filter((id: string) => id !== candidateId);
+    } else {
+      folder.candidateIds.push(candidateId);
+    }
+    await folder.save();
+    return folder.toJSON();
+  },
+
+  async deleteFolder(folderId: string, companyId: string) {
+    await RecruiterFolderModel.findOneAndDelete({ id: folderId, companyId });
+    return { ok: true };
+  },
+
+  async saveNote(companyId: string, recruiterUserId: string, candidateId: string, note: string) {
+    const doc = await RecruiterNoteModel.findOneAndUpdate(
+      { companyId, candidateId },
+      {
+        $set: {
+          id: `note-${companyId}-${candidateId}`,
+          companyId,
+          recruiterUserId,
+          candidateId,
+          note,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      { new: true, upsert: true }
+    ).lean();
+    const { _id, __v, ...rest } = doc as Record<string, unknown>;
+    return rest;
+  },
+
+  async listSavedSearches(companyId: string) {
+    const docs = await SavedSearchModel.find({ companyId }).sort({ createdAt: -1 }).lean();
+    return docs.map(({ _id, __v, ...rest }) => rest);
+  },
+
+  async createSavedSearch(
+    companyId: string,
+    recruiterUserId: string,
+    name: string,
+    filters: ResdexSearchFilters
+  ) {
+    const doc = await SavedSearchModel.create({
+      id: `srch-${Date.now()}`,
+      companyId,
+      recruiterUserId,
+      name: name.trim(),
+      filters,
+      createdAt: new Date().toISOString(),
+    });
+    return doc.toJSON();
+  },
+
+  async deleteSavedSearch(id: string, companyId: string) {
+    await SavedSearchModel.findOneAndDelete({ id, companyId });
+    return { ok: true };
+  },
+
+  async listRecentViews(companyId: string) {
+    const logs = await CandidateViewLogModel.find({ companyId, action: 'profile_view' })
+      .sort({ viewedAt: -1 })
+      .limit(30)
+      .lean();
+    const seen = new Set<string>();
+    const uniqueIds: string[] = [];
+    for (const l of logs) {
+      const cid = String((l as Record<string, unknown>).candidateId);
+      if (!seen.has(cid)) {
+        seen.add(cid);
+        uniqueIds.push(cid);
+      }
+    }
+    const users = await UserModel.find({ id: { $in: uniqueIds } }).lean();
+    const verified = await isCompanyVerified(companyId);
+    const map = new Map(users.map((u) => [String((u as Record<string, unknown>).id), u]));
+    return uniqueIds
+      .map((id) => map.get(id))
+      .filter(Boolean)
+      .map((u) => sanitizeCandidateSummary(u as Record<string, unknown>, verified));
+  },
+};
+
