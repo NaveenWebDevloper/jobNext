@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { authService } from '../services/api';
-import { apiRequest } from '../services/http';
+import { authService, contentService } from '../services/api';
 import type { User } from '../types';
 
 declare global {
@@ -44,6 +43,16 @@ export function GoogleSignInButton({
   onError: (message: string) => void;
 }) {
   const btnRef = useRef<HTMLDivElement | null>(null);
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+  const roleRef = useRef(roleChoice);
+  const portalRef = useRef(portal);
+
+  onSuccessRef.current = onSuccess;
+  onErrorRef.current = onError;
+  roleRef.current = roleChoice;
+  portalRef.current = portal;
+
   const [clientId, setClientId] = useState<string | null>(
     (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_GOOGLE_CLIENT_ID || null
   );
@@ -51,7 +60,8 @@ export function GoogleSignInButton({
 
   useEffect(() => {
     if (clientId) return;
-    apiRequest<{ googleClientId?: string | null }>('/audit/public-config')
+    contentService
+      .getPublicConfig()
       .then((cfg) => {
         if (cfg.googleClientId) setClientId(cfg.googleClientId);
       })
@@ -72,18 +82,18 @@ export function GoogleSignInButton({
         auto_select: false,
         callback: async (response) => {
           if (!response.credential) {
-            onError('Google Sign-In did not return a credential.');
+            onErrorRef.current('Google Sign-In did not return a credential.');
             return;
           }
           try {
             const user = await authService.loginWithGoogle(
               response.credential,
-              roleChoice,
-              portal
+              roleRef.current,
+              portalRef.current
             );
-            await onSuccess(user);
+            await onSuccessRef.current(user);
           } catch (err) {
-            onError(err instanceof Error ? err.message : 'Google authentication failed.');
+            onErrorRef.current(err instanceof Error ? err.message : 'Google authentication failed.');
           }
         },
       });
@@ -104,7 +114,7 @@ export function GoogleSignInButton({
       }, 250);
       return () => clearInterval(timer);
     }
-  }, [clientId, roleChoice, portal, text, onSuccess, onError]);
+  }, [clientId, text]);
 
   if (!configLoaded) {
     return <div className="h-10 w-full animate-pulse rounded-lg bg-[var(--surface-muted)]" />;
@@ -120,4 +130,3 @@ export function GoogleSignInButton({
 
   return <div ref={btnRef} className="flex justify-center" />;
 }
-

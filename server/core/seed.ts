@@ -80,7 +80,7 @@ async function syncDefaultUserCredentials() {
   ]);
 }
 
-export async function seedIfEmpty() {
+export async function seedIfEmpty(syncCredentials = false) {
   const [userCount, jobCount, txnCount, ticketCount, cmsCount, blogCount, leadCount] =
     await Promise.all([
       UserModel.countDocuments(),
@@ -101,7 +101,9 @@ export async function seedIfEmpty() {
     blogCount > 0 &&
     leadCount > 0
   ) {
-    await syncDefaultUserCredentials();
+    if (syncCredentials) {
+      await syncDefaultUserCredentials();
+    }
     return;
   }
 

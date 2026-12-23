@@ -29,7 +29,7 @@ const GROWTH_DATA = [
 ];
 
 export function AdminDashboardPage() {
-  const [snap, setSnap] = useState<Awaited<ReturnType<typeof adminService.getDashboardSnapshot>> | null>(null);
+  const [snap, setSnap] = useState<Awaited<ReturnType<typeof adminService.getDashboardOverview>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,7 +37,7 @@ export function AdminDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await adminService.getDashboardSnapshot();
+      const data = await adminService.getDashboardOverview();
       setSnap(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load dashboard data.');
@@ -154,7 +154,7 @@ export function AdminDashboardPage() {
       <Card className="p-5">
         <h2 className="mb-3 text-sm font-bold">Recent Audit Activity</h2>
         <div className="space-y-2 text-xs">
-          {snap.auditLogs.slice(0, 8).map((a) => (
+          {snap.recentAudits.slice(0, 8).map((a) => (
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
               <div>
                 <span className="font-mono font-bold text-[#275df5]">{a.action}</span>{' '}

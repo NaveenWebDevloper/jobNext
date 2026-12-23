@@ -211,9 +211,28 @@ export const authService = {
   },
 };
 
+let facetsCache: { promise: Promise<{ sectorCounts: Record<string, number>; districtCounts: Record<string, number> }>; at: number } | null = null;
+function fetchFacetsCached() {
+  if (facetsCache && Date.now() - facetsCache.at < 30_000) {
+    return facetsCache.promise;
+  }
+  const promise = apiRequest<{ sectorCounts: Record<string, number>; districtCounts: Record<string, number> }>('/jobs/facets').catch((err) => {
+    facetsCache = null;
+    throw err;
+  });
+  facetsCache = { promise, at: Date.now() };
+  return promise;
+}
+
 export const jobsService = {
   async searchJobs(params: JobSearchParams): Promise<PaginatedResult<Job>> {
     return apiRequest(`/jobs${buildQuery(params as Record<string, unknown>)}`);
+  },
+
+  async getJobsByIds(ids: string[]): Promise<Job[]> {
+    if (ids.length === 0) return [];
+    const res = await apiRequest<PaginatedResult<Job>>(`/jobs?ids=${encodeURIComponent(ids.join(','))}&limit=${ids.length}`);
+    return res.items;
   },
 
   async getJobById(id: string): Promise<Job | null> {
@@ -225,21 +244,13 @@ export const jobsService = {
   },
 
   async getSectorCounts(): Promise<Record<string, number>> {
-    const res = await apiRequest<PaginatedResult<Job>>('/jobs?limit=100');
-    const counts: Record<string, number> = {};
-    res.items.forEach((j) => {
-      counts[j.sector] = (counts[j.sector] || 0) + 1;
-    });
-    return counts;
+    const { sectorCounts } = await fetchFacetsCached();
+    return sectorCounts;
   },
 
   async getDistrictCounts(): Promise<Record<string, number>> {
-    const res = await apiRequest<PaginatedResult<Job>>('/jobs?limit=100');
-    const counts: Record<string, number> = {};
-    res.items.forEach((j) => {
-      counts[j.district] = (counts[j.district] || 0) + 1;
-    });
-    return counts;
+    const { districtCounts } = await fetchFacetsCached();
+    return districtCounts;
   },
 
   async getEmployerJobs(companyId: string): Promise<Job[]> {
@@ -393,6 +404,18 @@ export const notificationsService = {
   },
 };
 
+let publicConfigCache: {
+  promise: Promise<{
+    sections: CmsSectionConfig[];
+    cmsSections: CmsSectionConfig[];
+    banners: PromoBannerConfig[];
+    featureFlags: FeatureFlags;
+    blogs: BlogPost[];
+    googleClientId?: string | null;
+  }>;
+  at: number;
+} | null = null;
+
 export const contentService = {
   async getPublicConfig(): Promise<{
     sections: CmsSectionConfig[];
@@ -400,20 +423,31 @@ export const contentService = {
     banners: PromoBannerConfig[];
     featureFlags: FeatureFlags;
     blogs: BlogPost[];
+    googleClientId?: string | null;
   }> {
-    const [sections, banners, config, blogs] = await Promise.all([
+    if (publicConfigCache && Date.now() - publicConfigCache.at < 30_000) {
+      return publicConfigCache.promise;
+    }
+    const promise = Promise.all([
       apiRequest<CmsSectionConfig[]>('/cms/sections'),
       apiRequest<PromoBannerConfig[]>('/cms/banners'),
-      apiRequest<{ featureFlags: FeatureFlags }>('/audit/public-config'),
+      apiRequest<{ featureFlags: FeatureFlags; googleClientId?: string | null }>('/audit/public-config'),
       apiRequest<BlogPost[]>('/cms/blogs'),
-    ]);
-    return {
-      sections,
-      cmsSections: sections,
-      banners,
-      featureFlags: config.featureFlags,
-      blogs,
-    };
+    ])
+      .then(([sections, banners, config, blogs]) => ({
+        sections,
+        cmsSections: sections,
+        banners,
+        featureFlags: config.featureFlags,
+        blogs,
+        googleClientId: config.googleClientId,
+      }))
+      .catch((err) => {
+        publicConfigCache = null;
+        throw err;
+      });
+    publicConfigCache = { promise, at: Date.now() };
+    return promise;
   },
 
   async getWalkIns(): Promise<WalkInEvent[]> {
@@ -505,6 +539,24 @@ export const paymentsService = {
 };
 
 export const adminService = {
+  async getDashboardOverview(): Promise<{
+    kpis: {
+      totalUsers: number;
+      blockedUsers: number;
+      activeJobs: number;
+      pendingJobs: number;
+      totalApplications: number;
+      pendingCompanies: number;
+      openTickets: number;
+      revenueInr: number;
+    };
+    jobsBySector: { sector: string; count: number }[];
+    jobsByState: { state: string; count: number }[];
+    recentAudits: AuditLogEntry[];
+  }> {
+    return apiRequest('/admin/dashboard');
+  },
+
   async getDashboardSnapshot() {
     const results = await Promise.allSettled([
       apiRequest<{

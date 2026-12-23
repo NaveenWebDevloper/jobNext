@@ -9,6 +9,7 @@ export const cmsRouter = Router();
 cmsRouter.get(
   '/sections',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     res.json(await cmsService.listSections());
   })
 );
@@ -30,6 +31,7 @@ cmsRouter.put(
 cmsRouter.get(
   '/banners',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     res.json(await cmsService.listBanners());
   })
 );
@@ -60,6 +62,9 @@ cmsRouter.delete(
 cmsRouter.get(
   '/blogs',
   asyncHandler(async (req, res) => {
+    if (req.query.all !== 'true') {
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    }
     res.json(await cmsService.listBlogs(req.query.all === 'true'));
   })
 );

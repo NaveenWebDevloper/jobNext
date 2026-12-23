@@ -31,6 +31,7 @@ export interface JobSearchQuery {
   status?: string;
   employerUserId?: string;
   companyId?: string;
+  ids?: string[];
   sort?: 'newest' | 'salary_desc' | 'relevant';
   page?: number;
   limit?: number;
@@ -48,6 +49,7 @@ export const jobService = {
 
     if (params.employerUserId) query.employerUserId = params.employerUserId;
     if (params.companyId) query.companyId = params.companyId;
+    if (params.ids && params.ids.length > 0) query.id = { $in: params.ids };
     if (params.district) query.district = params.district;
     if (params.state) query.state = params.state;
     if (params.sector) query.sector = params.sector;
@@ -114,6 +116,28 @@ export const jobService = {
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
     };
+  },
+
+  async getFacets() {
+    const [sectorAgg, districtAgg] = await Promise.all([
+      JobModel.aggregate([
+        { $match: { status: 'active' } },
+        { $group: { _id: '$sector', count: { $sum: 1 } } },
+      ]),
+      JobModel.aggregate([
+        { $match: { status: 'active' } },
+        { $group: { _id: '$district', count: { $sum: 1 } } },
+      ]),
+    ]);
+    const sectorCounts: Record<string, number> = {};
+    sectorAgg.forEach((s) => {
+      if (s._id) sectorCounts[String(s._id)] = Number(s.count);
+    });
+    const districtCounts: Record<string, number> = {};
+    districtAgg.forEach((d) => {
+      if (d._id) districtCounts[String(d._id)] = Number(d.count);
+    });
+    return { sectorCounts, districtCounts };
   },
 
   async getById(id: string) {

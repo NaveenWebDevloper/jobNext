@@ -4,7 +4,6 @@ import express from 'express';
 import { connectDb, isDbConnected } from './core/db';
 import { env } from './core/env';
 import { globalErrorHandler, notFoundHandler } from './core/errors';
-import { seedIfEmpty } from './core/seed';
 import { adminRouter } from './modules/admin/admin.routes';
 import { aiRouter } from './modules/ai/ai.routes';
 import { applicationRouter } from './modules/applications/application.routes';
@@ -29,32 +28,14 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '4mb' }));
 app.use(cookieParser());
 
-let seededOnce = false;
-let seedInFlight: Promise<void> | null = null;
-
-async function ensureDbAndSeedOnce() {
-  await connectDb();
-  if (seededOnce) return;
-  if (!seedInFlight) {
-    seedInFlight = seedIfEmpty()
-      .then(() => {
-        seededOnce = true;
-      })
-      .finally(() => {
-        seedInFlight = null;
-      });
-  }
-  await seedInFlight;
-}
-
-// Ensure MongoDB is connected on API requests and seed at most once per process
+// Ensure MongoDB is connected on API requests (never seed on serverless requests)
 app.use('/api', async (req, _res, next) => {
   if (req.path === '/health' || req.path === '/v1/audit/public-config') {
     next();
     return;
   }
   try {
-    await ensureDbAndSeedOnce();
+    await connectDb();
     next();
   } catch (err) {
     next(err);

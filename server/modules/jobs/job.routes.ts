@@ -7,9 +7,24 @@ import { jobService } from './job.service';
 export const jobRouter = Router();
 
 jobRouter.get(
+  '/facets',
+  asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    res.json(await jobService.getFacets());
+  })
+);
+
+jobRouter.get(
   '/',
   asyncHandler(async (req, res) => {
     const q = req.query;
+    if (!q.employerUserId && !q.status) {
+      res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
+    }
+    const ids =
+      typeof q.ids === 'string' && q.ids.trim()
+        ? q.ids.split(',').map((s) => s.trim()).filter(Boolean)
+        : undefined;
     const result = await jobService.searchJobs({
       q: q.q as string | undefined,
       district: q.district as string | undefined,
@@ -31,6 +46,7 @@ jobRouter.get(
       status: q.status as string | undefined,
       employerUserId: q.employerUserId as string | undefined,
       companyId: q.companyId as string | undefined,
+      ids,
       sort: (q.sort as 'newest' | 'salary_desc' | 'relevant') || 'newest',
       page: q.page ? Number(q.page) : 1,
       limit: q.limit ? Number(q.limit) : 12,

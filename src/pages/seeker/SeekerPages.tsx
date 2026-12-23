@@ -310,8 +310,8 @@ export function SeekerSavedJobsPage() {
         setLoading(false);
         return;
       }
-      const res = await jobsService.searchJobs({ limit: 400 });
-      setSavedJobs(res.items.filter((j) => ids.includes(j.id)));
+      const items = await jobsService.getJobsByIds(ids);
+      setSavedJobs(items);
       setLoading(false);
     }
     load();
