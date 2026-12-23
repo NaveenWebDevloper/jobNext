@@ -48,7 +48,11 @@ async function ensureDbAndSeedOnce() {
 }
 
 // Ensure MongoDB is connected on API requests and seed at most once per process
-app.use('/api', async (_req, _res, next) => {
+app.use('/api', async (req, _res, next) => {
+  if (req.path === '/health' || req.path === '/v1/audit/public-config') {
+    next();
+    return;
+  }
   try {
     await ensureDbAndSeedOnce();
     next();

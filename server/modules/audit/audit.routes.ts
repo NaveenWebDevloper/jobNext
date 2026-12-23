@@ -12,21 +12,30 @@ export const auditRouter = Router();
 auditRouter.get(
   '/public-config',
   asyncHandler(async (_req, res) => {
-    const settings = await auditService.getSettings();
-    res.json({
-      siteName: settings.siteName,
-      taglineEn: settings.taglineEn,
-      taglineTe: settings.taglineTe,
-      supportEmail: settings.supportEmail,
-      grievanceEmail: settings.grievanceEmail,
-      supportPhone: settings.supportPhone,
-      maintenanceMode: settings.maintenanceMode,
-      maintenanceMessage: settings.maintenanceMessage,
-      aiEnabled: settings.aiEnabled,
-      dpdpConsentText: settings.dpdpConsentText,
-      featureFlags: settings.featureFlags,
-      googleClientId: env.GOOGLE_CLIENT_ID || null,
-    });
+    try {
+      const settings = await auditService.getSettings();
+      res.json({
+        siteName: settings.siteName,
+        taglineEn: settings.taglineEn,
+        taglineTe: settings.taglineTe,
+        supportEmail: settings.supportEmail,
+        grievanceEmail: settings.grievanceEmail,
+        supportPhone: settings.supportPhone,
+        maintenanceMode: settings.maintenanceMode,
+        maintenanceMessage: settings.maintenanceMessage,
+        aiEnabled: settings.aiEnabled,
+        dpdpConsentText: settings.dpdpConsentText,
+        featureFlags: settings.featureFlags,
+        googleClientId: env.GOOGLE_CLIENT_ID || null,
+      });
+    } catch {
+      res.json({
+        siteName: 'JobzNext',
+        aiEnabled: true,
+        featureFlags: {},
+        googleClientId: env.GOOGLE_CLIENT_ID || null,
+      });
+    }
   })
 );
 
