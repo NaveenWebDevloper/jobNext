@@ -1,5 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useGSAP } from '@gsap/react';
+import { gsap } from 'gsap';
+import { m, useReducedMotion } from 'framer-motion';
 import {
   Award,
   BookOpen,
@@ -48,11 +51,67 @@ import { useApp } from '../store/AppContext';
 import { Avatar, Badge, Button, Card, Chip, ProgressBar, Skeleton } from '../components/ui';
 import { Carousel } from '../components/ui/Carousel';
 import { CompanyCard, JobCard, SectorTile } from '../components/cards/DomainCards';
+import { PublicMotionItem } from '../components/PublicMotionItem';
 import {
   AbstractResumeIllustration,
   AbstractRoleIllustration,
   HeroFloatingCardsIllustration,
 } from '../components/Illustrations';
+
+gsap.registerPlugin(useGSAP);
+
+function splitGraphemes(text: string, locale: string) {
+  if (typeof Intl.Segmenter === 'undefined') return Array.from(text);
+  return Array.from(new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(text), ({ segment }) => segment);
+}
+
+function TypewriterSubheadline({
+  text,
+  locale,
+  reduceMotion,
+}: {
+  text: string;
+  locale: string;
+  reduceMotion: boolean;
+}) {
+  const graphemes = useMemo(() => splitGraphemes(text, locale), [text, locale]);
+  const [typedText, setTypedText] = useState('');
+
+  useEffect(() => {
+    if (reduceMotion) {
+      setTypedText(text);
+      return;
+    }
+
+    setTypedText('');
+    let characterIndex = 0;
+    let timeout = 0;
+
+    const typeNextGrapheme = () => {
+      characterIndex += 1;
+      setTypedText(graphemes.slice(0, characterIndex).join(''));
+      if (characterIndex < graphemes.length) {
+        timeout = window.setTimeout(typeNextGrapheme, 24);
+      }
+    };
+
+    timeout = window.setTimeout(typeNextGrapheme, 180);
+    return () => window.clearTimeout(timeout);
+  }, [graphemes, reduceMotion, text]);
+
+  return (
+    <p data-hero-subheadline className="mx-auto mt-3 max-w-2xl text-sm text-[var(--muted)] sm:text-base">
+      <span className="sr-only">{text}</span>
+      <span aria-hidden="true">{typedText}</span>
+      {!reduceMotion && typedText !== text && (
+        <span
+          aria-hidden="true"
+          className="ml-0.5 inline-block h-4 translate-y-0.5 border-r-2 border-current align-middle animate-pulse"
+        />
+      )}
+    </p>
+  );
+}
 
 function AnimatedCounter({ target }: { target: number }) {
   const [val, setVal] = useState(() => Math.round(target * 0.92));
@@ -74,6 +133,9 @@ export function HomePage() {
   const { t, lang } = useI18n();
   const { user, featureFlags, liteMode, showToast, refreshSession } = useApp();
   const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion() ?? false;
+  const heroRef = useRef<HTMLElement>(null);
+  const heroSubheadline = t('hero.subheadline');
 
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
@@ -220,6 +282,7 @@ export function HomePage() {
     const found = cmsSections.find((s) => s.id === id);
     return found ? found.visible : true;
   };
+  const heroVisible = isSectionVisible('hero');
 
   const topStrip = banners.find((b) => b.placement === 'top_strip' && b.active);
   const heroSponsored = banners.find((b) => b.placement === 'hero_sponsored' && b.active);
@@ -251,6 +314,51 @@ export function HomePage() {
     { label: t('quickActions.testSkills'), to: '/prepare', icon: Award, bg: 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400' },
     { label: t('quickActions.overseasJobs'), to: '/overseas', icon: Plane, bg: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400' },
   ];
+
+  useGSAP(
+    () => {
+      if (!heroVisible || prefersReducedMotion) return;
+
+      const intro = gsap.timeline({ defaults: { ease: 'power3.out' } });
+      intro
+        .fromTo(
+          '[data-hero-heading]',
+          { autoAlpha: 0, y: 20, filter: 'blur(8px)' },
+          { autoAlpha: 1, y: 0, filter: 'blur(0px)', clearProps: 'filter', duration: 0.62 }
+        )
+        .fromTo(
+          '[data-hero-subheadline]',
+          { autoAlpha: 0, y: 14, filter: 'blur(8px)' },
+          { autoAlpha: 1, y: 0, filter: 'blur(0px)', clearProps: 'filter', duration: 0.68 },
+          '-=0.28'
+        )
+        .fromTo(
+          '[data-hero-search]',
+          { autoAlpha: 0, y: 18, filter: 'blur(6px)' },
+          { autoAlpha: 1, y: 0, filter: 'blur(0px)', clearProps: 'filter', duration: 0.58 },
+          '-=0.24'
+        )
+        .fromTo(
+          '[data-hero-search-part]',
+          { autoAlpha: 0, y: 9 },
+          { autoAlpha: 1, y: 0, duration: 0.34, stagger: 0.07 },
+          '-=0.2'
+        )
+        .fromTo(
+          '[data-hero-chip]',
+          { autoAlpha: 0, y: 10, filter: 'blur(3px)' },
+          { autoAlpha: 1, y: 0, filter: 'blur(0px)', clearProps: 'filter', duration: 0.32, stagger: 0.05 },
+          '-=0.12'
+        )
+        .fromTo(
+          '[data-hero-floating]',
+          { autoAlpha: 0, y: 18, scale: 0.98, filter: 'blur(5px)' },
+          { autoAlpha: 1, y: 0, scale: 1, filter: 'blur(0px)', clearProps: 'filter', duration: 0.5 },
+          '-=0.16'
+        );
+    },
+    { scope: heroRef, dependencies: [heroVisible, lang, prefersReducedMotion], revertOnUpdate: true }
+  );
 
   return (
     <div>
@@ -371,8 +479,9 @@ export function HomePage() {
       )}
 
       {/* 2. Hero Section */}
-      {isSectionVisible('hero') && (
+      {heroVisible && (
         <section
+          ref={heroRef}
           className="border-b border-[var(--border)] py-12 md:py-16"
           style={{
             background:
@@ -380,21 +489,23 @@ export function HomePage() {
           }}
         >
           <div className="mx-auto max-w-[1160px] px-4 text-center">
-            <h1 className="mx-auto max-w-3xl text-3xl font-extrabold tracking-tight text-[var(--text)] text-balance sm:text-4xl lg:text-[48px] lg:leading-[1.15]">
+            <h1
+              data-hero-heading
+              className="mx-auto max-w-3xl text-3xl font-extrabold tracking-tight text-[var(--text)] text-balance sm:text-4xl lg:text-[48px] lg:leading-[1.15]"
+            >
               {t('hero.headline')}
             </h1>
-            <p className="mx-auto mt-3 max-w-2xl text-sm text-[var(--muted)] sm:text-base">
-              {t('hero.subheadline')}
-            </p>
+            <TypewriterSubheadline text={heroSubheadline} locale={lang} reduceMotion={prefersReducedMotion} />
 
             {/* 3-Field Rounded Pill Search Bar */}
             <form
+              data-hero-search
               onSubmit={handleHeroSearch}
               className="mx-auto mt-7 flex max-w-3xl flex-col gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:flex-row sm:items-center sm:rounded-full"
             >
-              <div className="flex flex-1 items-center gap-2 px-3 py-1.5">
+              <div data-hero-search-part className="flex flex-1 items-center gap-2 px-3 py-1.5">
                 <Search className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-                <input
+                <m.input
                   type="text"
                   list="jobznext-skills-list"
                   value={keyword}
@@ -402,6 +513,8 @@ export function HomePage() {
                   placeholder={t('hero.keywordPlaceholder')}
                   aria-label="Job title, skill, or trade"
                   className="w-full bg-transparent text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none"
+                  whileFocus={prefersReducedMotion ? undefined : { scale: 1.01 }}
+                  transition={{ duration: 0.18 }}
                 />
                 <button
                   type="button"
@@ -418,9 +531,9 @@ export function HomePage() {
 
               <div className="hidden h-6 w-px bg-[var(--border)] sm:block" />
 
-              <div className="flex flex-1 items-center gap-2 px-3 py-1.5">
+              <div data-hero-search-part className="flex flex-1 items-center gap-2 px-3 py-1.5">
                 <MapPin className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-                <input
+                <m.input
                   type="text"
                   list="jobznext-districts-list"
                   value={districtInput}
@@ -428,12 +541,22 @@ export function HomePage() {
                   placeholder={t('hero.locationPlaceholder')}
                   aria-label="District or mandal"
                   className="w-full bg-transparent text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none"
+                  whileFocus={prefersReducedMotion ? undefined : { scale: 1.01 }}
+                  transition={{ duration: 0.18 }}
                 />
               </div>
 
-              <Button type="submit" size="lg" className="w-full sm:w-auto sm:px-7">
-                {t('hero.searchCta')}
-              </Button>
+              <div data-hero-search-part className="w-full sm:w-auto">
+                <m.div
+                  whileHover={prefersReducedMotion ? undefined : { scale: 1.03 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <Button type="submit" size="lg" className="w-full sm:w-auto sm:px-7">
+                    {t('hero.searchCta')}
+                  </Button>
+                </m.div>
+              </div>
             </form>
 
             <datalist id="jobznext-skills-list">
@@ -455,15 +578,17 @@ export function HomePage() {
 
             {/* Quick Filter Chips */}
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              <Chip label={t('hero.chips.fresher')} onClick={() => navigate('/jobs?fresher=1')} />
-              <Chip label={t('hero.chips.experienced')} onClick={() => navigate('/jobs?exp=1-3')} />
-              <Chip label={t('hero.chips.tenthIti')} onClick={() => navigate('/jobs?sector=skilled-unskilled')} />
-              <Chip label={t('hero.chips.womenReturning')} onClick={() => navigate('/jobs?women=1')} />
-              <Chip label={t('hero.chips.wfh')} onClick={() => navigate('/jobs?wfh=1')} />
-              <Chip label={t('hero.chips.nearMe')} onClick={handleNearMe} icon={<Compass className="h-3.5 w-3.5 text-[var(--primary)]" />} />
+              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.fresher')} onClick={() => navigate('/jobs?fresher=1')} /></span>
+              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.experienced')} onClick={() => navigate('/jobs?exp=1-3')} /></span>
+              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.tenthIti')} onClick={() => navigate('/jobs?sector=skilled-unskilled')} /></span>
+              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.womenReturning')} onClick={() => navigate('/jobs?women=1')} /></span>
+              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.wfh')} onClick={() => navigate('/jobs?wfh=1')} /></span>
+              <span data-hero-chip className="inline-flex">
+                <Chip label={t('hero.chips.nearMe')} onClick={handleNearMe} icon={<Compass className="h-3.5 w-3.5 text-[var(--primary)]" />} />
+              </span>
             </div>
 
-            {!liteMode && <HeroFloatingCardsIllustration />}
+            {!liteMode && <div data-hero-floating><HeroFloatingCardsIllustration /></div>}
           </div>
         </section>
       )}
@@ -474,24 +599,25 @@ export function HomePage() {
           <div className="mx-auto max-w-[1160px] px-4">
             <h2 className="mb-5 text-center text-sm font-bold text-[var(--muted)]">{t('quickActions.heading')}</h2>
             <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-3">
-              {quickActions.map((qa) => {
+              {quickActions.map((qa, index) => {
                 const Icon = qa.icon;
                 return (
-                  <Link
-                    key={qa.to}
-                    to={qa.to}
-                    className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-[var(--primary)] hover:shadow-sm"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${qa.bg}`}>
-                        <Icon className="h-4 w-4" />
+                  <PublicMotionItem key={qa.to} index={index}>
+                    <Link
+                      to={qa.to}
+                      className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-[var(--primary)] hover:shadow-sm"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${qa.bg}`}>
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <span className="whitespace-nowrap text-xs font-bold text-[var(--text)] group-hover:text-[var(--primary)] sm:text-[13px]">
+                          {qa.label}
+                        </span>
                       </div>
-                      <span className="whitespace-nowrap text-xs font-bold text-[var(--text)] group-hover:text-[var(--primary)] sm:text-[13px]">
-                        {qa.label}
-                      </span>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-                  </Link>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+                    </Link>
+                  </PublicMotionItem>
                 );
               })}
             </div>

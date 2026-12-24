@@ -16,6 +16,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Avatar, Badge, Button, Card, Chip, Input, Skeleton } from '../components/ui';
 import { CompanyCard, JobCard } from '../components/cards/DomainCards';
+import { PublicMotionItem } from '../components/PublicMotionItem';
 
 export function WalkInsPage() {
   const { lang } = useI18n();
@@ -88,30 +89,32 @@ export function WalkInsPage() {
         <Skeleton className="h-64" />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {filtered.map((w) => (
-            <Card key={w.id} className="p-5 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between text-xs">
-                  <Badge tone={w.type === 'campus-drive' ? 'info' : 'warning'}>{w.type}</Badge>
-                  <span className="font-bold tabular-nums">{w.date}</span>
+          {filtered.map((w, index) => (
+            <PublicMotionItem key={w.id} index={index} className="h-full">
+              <Card className="h-full p-5 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between text-xs">
+                    <Badge tone={w.type === 'campus-drive' ? 'info' : 'warning'}>{w.type}</Badge>
+                    <span className="font-bold tabular-nums">{w.date}</span>
+                  </div>
+                  <h2 className="mt-2.5 text-base font-bold">{lang === 'te' ? w.titleTe : w.title}</h2>
+                  <p className="mt-1 text-xs font-semibold text-[var(--primary)]">{w.companyName}</p>
+                  <p className="mt-2 text-xs text-[var(--muted)] flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5" /> {w.venue}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--muted)] flex items-center gap-1">
+                    <Calendar className="h-3.5 w-3.5" /> {w.time} · {w.salaryRange}
+                  </p>
+                  <p className="mt-2 text-xs">Roles: {(w.roles || []).join(' · ')}</p>
                 </div>
-                <h2 className="mt-2.5 text-base font-bold">{lang === 'te' ? w.titleTe : w.title}</h2>
-                <p className="mt-1 text-xs font-semibold text-[var(--primary)]">{w.companyName}</p>
-                <p className="mt-2 text-xs text-[var(--muted)] flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5" /> {w.venue}
-                </p>
-                <p className="mt-1 text-xs text-[var(--muted)] flex items-center gap-1">
-                  <Calendar className="h-3.5 w-3.5" /> {w.time} · {w.salaryRange}
-                </p>
-                <p className="mt-2 text-xs">Roles: {(w.roles || []).join(' · ')}</p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-[var(--border)] flex justify-between items-center">
-                <span className="text-[11px] text-[var(--success)] font-semibold">Free Entry</span>
-                <Button size="sm" variant="soft" onClick={() => showToast(`Walk-in pass saved for ${w.title}`, 'success')}>
-                  Get Free Pass
-                </Button>
-              </div>
-            </Card>
+                <div className="mt-4 pt-3 border-t border-[var(--border)] flex justify-between items-center">
+                  <span className="text-[11px] text-[var(--success)] font-semibold">Free Entry</span>
+                  <Button size="sm" variant="soft" onClick={() => showToast(`Walk-in pass saved for ${w.title}`, 'success')}>
+                    Get Free Pass
+                  </Button>
+                </div>
+              </Card>
+            </PublicMotionItem>
           ))}
         </div>
       )}
@@ -156,32 +159,34 @@ export function GovtJobsPage() {
         <Skeleton className="h-64" />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {filtered.map((g) => (
-            <Card key={g.id} className="p-5 flex flex-col justify-between">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge tone="success">{g.category}</Badge>
-                    <Badge tone="info">{g.updateType}</Badge>
+          {filtered.map((g, index) => (
+            <PublicMotionItem key={g.id} index={index} className="h-full">
+              <Card className="h-full p-5 flex flex-col justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Badge tone="success">{g.category}</Badge>
+                      <Badge tone="info">{g.updateType}</Badge>
+                    </div>
+                    <Badge tone="danger">Last Date: {g.lastDate}</Badge>
                   </div>
-                  <Badge tone="danger">Last Date: {g.lastDate}</Badge>
+                  <h2 className="mt-2.5 text-base font-bold">{lang === 'te' ? g.titleTe : g.title}</h2>
+                  <p className="mt-1 text-xs font-semibold text-[var(--primary)]">
+                    {g.department} · {g.stateScope} · {g.vacancies} vacancies
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--muted)]">Qualification: {g.qualification}</p>
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">{g.summary}</p>
                 </div>
-                <h2 className="mt-2.5 text-base font-bold">{lang === 'te' ? g.titleTe : g.title}</h2>
-                <p className="mt-1 text-xs font-semibold text-[var(--primary)]">
-                  {g.department} · {g.stateScope} · {g.vacancies} vacancies
-                </p>
-                <p className="mt-1 text-xs text-[var(--muted)]">Qualification: {g.qualification}</p>
-                <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">{g.summary}</p>
-              </div>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-                <Button variant="soft" size="sm" onClick={() => showToast(`Alert set for ${g.department} updates`, 'success')}>
-                  Notify me
-                </Button>
-                <a href={g.officialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] hover:underline">
-                  Official Portal <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-            </Card>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+                  <Button variant="soft" size="sm" onClick={() => showToast(`Alert set for ${g.department} updates`, 'success')}>
+                    Notify me
+                  </Button>
+                  <a href={g.officialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] hover:underline">
+                    Official Portal <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              </Card>
+            </PublicMotionItem>
           ))}
         </div>
       )}
@@ -217,8 +222,10 @@ export function OverseasJobsPage() {
       </AlertBox>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {jobs.map((j) => (
-          <JobCard key={j.id} job={j} />
+        {jobs.map((j, index) => (
+          <PublicMotionItem key={j.id} index={index}>
+            <JobCard job={j} />
+          </PublicMotionItem>
         ))}
       </div>
     </div>
@@ -245,10 +252,10 @@ export function CompaniesDirectoryPage() {
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company or district..." className="!w-72" />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {filtered.map((c) => (
-          <div key={c.id} className="flex justify-center">
+        {filtered.map((c, index) => (
+          <PublicMotionItem key={c.id} index={index} className="flex justify-center">
             <CompanyCard company={c} />
-          </div>
+          </PublicMotionItem>
         ))}
       </div>
     </div>
@@ -301,21 +308,25 @@ export function CompanyDetailPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 space-y-4">
           <h2 className="text-lg font-bold">Open Positions ({jobs.length})</h2>
-          {jobs.map((j) => (
-            <JobCard key={j.id} job={j} />
+          {jobs.map((j, index) => (
+            <PublicMotionItem key={j.id} index={index}>
+              <JobCard job={j} />
+            </PublicMotionItem>
           ))}
         </div>
         <div className="lg:col-span-5 space-y-4">
           <h2 className="text-lg font-bold">Employee Reviews & Insights</h2>
-          {reviews.map((r) => (
-            <Card key={r.id} className="p-4 text-xs space-y-1">
-              <div className="flex items-center justify-between font-bold">
-                <span>{r.authorName} · {r.role}</span>
-                <span className="inline-flex items-center gap-1 text-amber-500"><Star className="h-3.5 w-3.5 fill-current" /> {r.rating}</span>
-              </div>
-              <p className="text-[var(--text)]"><strong>Pros:</strong> {r.pros}</p>
-              <p className="text-[var(--muted)]"><strong>Cons:</strong> {r.cons}</p>
-            </Card>
+          {reviews.map((r, index) => (
+            <PublicMotionItem key={r.id} index={index}>
+              <Card className="p-4 text-xs space-y-1">
+                <div className="flex items-center justify-between font-bold">
+                  <span>{r.authorName} · {r.role}</span>
+                  <span className="inline-flex items-center gap-1 text-amber-500"><Star className="h-3.5 w-3.5 fill-current" /> {r.rating}</span>
+                </div>
+                <p className="text-[var(--text)]"><strong>Pros:</strong> {r.pros}</p>
+                <p className="text-[var(--muted)]"><strong>Cons:</strong> {r.cons}</p>
+              </Card>
+            </PublicMotionItem>
           ))}
           <Card className="p-4 space-y-3">
             <h3 className="text-sm font-bold">Write a Review</h3>
@@ -385,17 +396,19 @@ export function BlogPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {blogs.map((b) => (
-          <Card key={b.id} className="p-5 flex flex-col justify-between">
-            <div>
-              <p className="text-xs text-[var(--muted)]">{b.category} · {b.readTimeMin} min read</p>
-              <h3 className="mt-2 text-base font-bold">{b.title}</h3>
-              <p className="mt-1 text-xs text-[var(--muted)]">{b.excerpt}</p>
-            </div>
-            <Link to={`/blog?post=${b.id}`} className="mt-4 text-xs font-semibold text-[var(--primary)] hover:underline">
-              Read article →
-            </Link>
-          </Card>
+        {blogs.map((b, index) => (
+          <PublicMotionItem key={b.id} index={index} className="h-full">
+            <Card className="h-full p-5 flex flex-col justify-between">
+              <div>
+                <p className="text-xs text-[var(--muted)]">{b.category} · {b.readTimeMin} min read</p>
+                <h3 className="mt-2 text-base font-bold">{b.title}</h3>
+                <p className="mt-1 text-xs text-[var(--muted)]">{b.excerpt}</p>
+              </div>
+              <Link to={`/blog?post=${b.id}`} className="mt-4 text-xs font-semibold text-[var(--primary)] hover:underline">
+                Read article →
+              </Link>
+            </Card>
+          </PublicMotionItem>
         ))}
       </div>
 

@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
+import { LazyMotion, domAnimation } from 'framer-motion';
 import {
   Bell,
   Briefcase,
@@ -23,6 +26,13 @@ import { Avatar, Button } from '../components/ui';
 import { CookieBanner, JobzNextGuideWidget } from '../components/CookieAndGuide';
 
 export function PublicLayout() {
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const lenis = new Lenis({ autoRaf: true });
+    return () => lenis.destroy();
+  }, []);
+
   const { t, lang, toggleLang } = useI18n();
   const {
     user,
@@ -382,7 +392,9 @@ export function PublicLayout() {
 
       {/* Main Content */}
       <main className="flex-1 pb-16 md:pb-0">
-        <Outlet />
+        <LazyMotion features={domAnimation}>
+          <Outlet />
+        </LazyMotion>
       </main>
 
       {/* Footer matching reference screenshots */}

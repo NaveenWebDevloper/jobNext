@@ -58,7 +58,6 @@
 
 html {
   font-family: var(--font-sans);
-  scroll-behavior: smooth;
 }
 
 html[lang="te"] body {
@@ -97,9 +96,6 @@ html[lang="te"] body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   .animate-float-slow,
   .animate-pulse,
   .animate-spin {
