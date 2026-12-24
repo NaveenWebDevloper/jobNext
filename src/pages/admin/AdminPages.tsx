@@ -15,3 +15,6 @@ export {
   AdminSupportPage,
   AdminSettingsPage,
 } from './AdminMastersBillingSupport';
+
+export { AdminCandidatesResumesPage } from './AdminCandidatesResumesPage';
+export { AdminReportsPage } from './AdminReportsPage';

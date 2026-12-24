@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
+import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { messagingService } from './messaging.service';
 
@@ -10,6 +11,23 @@ messagingRouter.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     res.json(await messagingService.listThreads(req.auth!.userId));
+  })
+);
+
+messagingRouter.post(
+  '/threads',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  asyncHandler(async (req, res) => {
+    const thread = await messagingService.findOrCreateThread(
+      { id: req.auth!.userId, email: req.auth!.email, role: req.auth!.role },
+      {
+        seekerId: String(req.body?.seekerId || ''),
+        jobId: req.body?.jobId ? String(req.body.jobId) : undefined,
+        jobTitle: req.body?.jobTitle ? String(req.body.jobTitle) : undefined,
+      }
+    );
+    res.status(201).json(thread);
   })
 );
 

@@ -867,7 +867,7 @@ export function HomePage() {
                             {role.hiringCompanyIds.map((cid) => {
                               const comp = companies.find((c) => c.id === cid);
                               return comp ? (
-                                <Avatar key={cid} initials={comp.logoInitials} color={comp.logoColor} size="sm" />
+                                <Avatar key={cid} initials={comp.logoInitials} color={comp.logoColor} size="sm" src={comp.logoUrl} alt={comp.name} />
                               ) : null;
                             })}
                           </div>

@@ -27,7 +27,7 @@ const authLimiter = rateLimit({
   message: { error: 'Too many authentication attempts. Please try again later.', code: 'RATE_LIMITED' },
 });
 
-function setAuthCookie(res: Response, token: string) {
+function setAuthCookies(res: Response, token: string, refreshToken?: string) {
   res.cookie('jobznext_token', token, {
     httpOnly: true,
     sameSite: 'lax',
@@ -35,6 +35,15 @@ function setAuthCookie(res: Response, token: string) {
     path: '/',
     maxAge: 24 * 60 * 60 * 1000,
   });
+  if (refreshToken) {
+    res.cookie('jobznext_refresh', refreshToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 14 * 24 * 60 * 60 * 1000,
+    });
+  }
 }
 
 authRouter.get(
@@ -60,9 +69,9 @@ authRouter.post(
   authLimiter,
   validateBody(registerSchema),
   asyncHandler(async (req, res) => {
-    const { user, token } = await authService.register(req.body);
-    setAuthCookie(res, token);
-    res.status(201).json({ user, token });
+    const { user, token, refreshToken } = await authService.register(req.body);
+    setAuthCookies(res, token, refreshToken);
+    res.status(201).json({ user, token, refreshToken });
   })
 );
 
@@ -76,12 +85,12 @@ authRouter.post(
   authLimiter,
   validateBody(loginSchema),
   asyncHandler(async (req, res) => {
-    const { user, token } = await authService.loginWithPassword(
+    const { user, token, refreshToken } = await authService.loginWithPassword(
       req.body.identifier,
       req.body.password
     );
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
   })
 );
 
@@ -96,13 +105,13 @@ authRouter.post(
   authLimiter,
   validateBody(googleLoginSchema),
   asyncHandler(async (req, res) => {
-    const { user, token } = await authService.loginWithGoogle(
+    const { user, token, refreshToken } = await authService.loginWithGoogle(
       req.body.idToken,
       req.body.roleChoice || 'jobseeker',
       req.body.portal || 'public'
     );
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
   })
 );
 
@@ -150,9 +159,24 @@ authRouter.post(
       res.status(403).json({ error: 'Demo login is disabled in production', code: 'FORBIDDEN' });
       return;
     }
-    const { user, token } = await authService.demoLogin(req.body.role, req.body.adminSubRole);
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    const { user, token, refreshToken } = await authService.demoLogin(req.body.role, req.body.adminSubRole);
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
+  })
+);
+
+const otpSendSchema = z.object({
+  phone: z.string().min(6),
+  purpose: z.enum(['login', 'phone_verify']).optional(),
+});
+
+authRouter.post(
+  '/otp-send',
+  authLimiter,
+  validateBody(otpSendSchema),
+  asyncHandler(async (req, res) => {
+    const result = await authService.sendOtp(req.body.phone, req.body.purpose || 'login');
+    res.json(result);
   })
 );
 
@@ -168,14 +192,14 @@ authRouter.post(
   authLimiter,
   validateBody(otpLoginSchema),
   asyncHandler(async (req, res) => {
-    const { user, token } = await authService.loginWithOtp(
+    const { user, token, refreshToken } = await authService.loginWithOtp(
       req.body.phone,
       req.body.otp,
       req.body.roleChoice,
       req.body.name
     );
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
   })
 );
 
@@ -189,9 +213,59 @@ authRouter.post(
   authLimiter,
   validateBody(adminLoginSchema),
   asyncHandler(async (req, res) => {
-    const { user, token } = await authService.adminLogin(req.body.email, req.body.password);
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    const { user, token, refreshToken } = await authService.adminLogin(req.body.email, req.body.password);
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
+  })
+);
+
+authRouter.post(
+  '/refresh',
+  asyncHandler(async (req, res) => {
+    const rawRefreshToken =
+      (req.cookies?.jobznext_refresh as string | undefined) ||
+      (req.body?.refreshToken as string | undefined);
+    if (!rawRefreshToken) {
+      res.status(401).json({ error: 'Refresh token missing', code: 'REFRESH_TOKEN_MISSING' });
+      return;
+    }
+    const { user, token, refreshToken } = await authService.refreshAccessToken(rawRefreshToken, {
+      device: req.headers['user-agent']?.slice(0, 80),
+      ip: req.ip,
+    });
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
+  })
+);
+
+authRouter.post(
+  '/mfa/toggle',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const updated = await authService.toggleMfa(req.auth!.userId, Boolean(req.body?.enabled));
+    res.json({ user: updated });
+  })
+);
+
+authRouter.post(
+  '/email-verification/send',
+  requireAuth,
+  authLimiter,
+  asyncHandler(async (req, res) => {
+    res.json(await authService.sendOtp(req.auth!.email, 'email_verify'));
+  })
+);
+
+authRouter.post(
+  '/email-verification/verify',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const updated = await authService.verifyEmailWithOtp(
+      req.auth!.userId,
+      req.auth!.email,
+      String(req.body?.code || '')
+    );
+    res.json({ user: updated });
   })
 );
 
@@ -200,9 +274,9 @@ authRouter.post(
   requireAuth,
   requireAdminSubRole('super_admin'),
   asyncHandler(async (req, res) => {
-    const { user, token } = await authService.impersonate(req.auth!, String(req.params.userId));
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    const { user, token, refreshToken } = await authService.impersonate(req.auth!, String(req.params.userId));
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
   })
 );
 
@@ -215,18 +289,39 @@ authRouter.post(
       res.status(400).json({ error: 'Not currently impersonating' });
       return;
     }
-    const { user, token } = await authService.exitImpersonation(adminId);
-    setAuthCookie(res, token);
-    res.json({ user, token });
+    const { user, token, refreshToken } = await authService.exitImpersonation(adminId);
+    setAuthCookies(res, token, refreshToken);
+    res.json({ user, token, refreshToken });
   })
 );
 
-authRouter.post('/logout', (_req, res) => {
+authRouter.post(
+  '/logout-all',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await authService.logoutAllSessions(req.auth!.userId);
+    res.clearCookie('jobznext_token', { path: '/' });
+    res.clearCookie('jobznext_refresh', { path: '/' });
+    res.json({ ok: true });
+  })
+);
+
+authRouter.post('/logout', asyncHandler(async (req, res) => {
+  const rawRefreshToken =
+    (req.cookies?.jobznext_refresh as string | undefined) ||
+    (req.body?.refreshToken as string | undefined);
+  await authService.revokeRefreshToken(rawRefreshToken);
   res.clearCookie('jobznext_token', {
     httpOnly: true,
     sameSite: 'lax',
     secure: env.NODE_ENV === 'production',
     path: '/',
   });
+  res.clearCookie('jobznext_refresh', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: env.NODE_ENV === 'production',
+    path: '/',
+  });
   res.json({ ok: true });
-});
+}));

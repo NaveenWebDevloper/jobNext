@@ -109,9 +109,46 @@ export function JobDetailPage() {
     };
   }, [id, user?.id, user?.role]);
 
-  // Inject JSON-LD JobPosting schema in <head>
+  // Inject JSON-LD JobPosting schema (removed when expired) + canonical & Open Graph meta
   useEffect(() => {
     if (!job) return;
+    const expired =
+      job.status === 'expired' ||
+      job.status === 'closed' ||
+      (Boolean(job.expiresAt) && new Date(job.expiresAt) <= new Date());
+
+    document.title = `${job.title} at ${job.companyName} (${job.district}) — JobzNext`;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+
+    upsertMeta('name', 'description', `${job.title} in ${job.district}, ${job.state} at ${job.companyName}. ${job.description.slice(0, 140)}`);
+    upsertMeta('name', 'robots', expired ? 'noindex, nofollow' : 'index, follow');
+    upsertMeta('property', 'og:title', `${job.title} — ${job.companyName}`);
+    upsertMeta('property', 'og:description', job.description.slice(0, 160));
+
+    let canonical = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = window.location.href;
+
+    const prev = document.getElementById('jobznext-jobposting-ld');
+    if (prev) prev.remove();
+
+    if (expired) {
+      return;
+    }
+
     const script = document.createElement('script');
     script.type = 'application/ld+json';
     script.id = 'jobznext-jobposting-ld';
@@ -137,8 +174,6 @@ export function JobDetailPage() {
         },
       },
     });
-    const prev = document.getElementById('jobznext-jobposting-ld');
-    if (prev) prev.remove();
     document.head.appendChild(script);
     return () => {
       script.remove();
@@ -495,7 +530,7 @@ export function JobDetailPage() {
           {company && (
             <Card className="p-5">
               <div className="flex items-center gap-3">
-                <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" />
+                <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} />
                 <div>
                   <h2 className="text-base font-bold text-[var(--text)]">{company.name}</h2>
                   <p className="text-xs text-[var(--muted)]">

@@ -3,6 +3,7 @@ import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { ApplicationModel } from '../applications/application.model';
 import { CompanyModel } from '../companies/company.model';
+import { InterviewModel } from '../interviews/interview.model';
 import { JobModel } from '../jobs/job.model';
 import { UserModel } from '../users/user.model';
 import { buildBooleanMatcher } from './booleanParser';
@@ -501,6 +502,123 @@ export const recruiterService = {
       contactedCount: apps.filter((a) => a.status !== 'applied').length,
       interviewsCount: apps.filter((a) => a.status === 'interview').length,
       recentViewsCount: recentViews,
+    };
+  },
+
+  async getAnalytics(companyId?: string, days = 7) {
+    const windowDays = Math.min(90, Math.max(1, Number(days) || 7));
+    const [jobs, applications, interviews, viewLogs] = await Promise.all([
+      companyId ? JobModel.find({ companyId }).lean() : [],
+      companyId ? ApplicationModel.find({ companyId }).lean() : [],
+      companyId ? InterviewModel.find({ companyId }).lean() : [],
+      companyId ? CandidateViewLogModel.find({ companyId }).lean() : [],
+    ]);
+
+    const jobDocs = jobs as Record<string, unknown>[];
+    const appDocs = applications as Record<string, unknown>[];
+    const interviewDocs = interviews as Record<string, unknown>[];
+    const logDocs = viewLogs as Record<string, unknown>[];
+
+    // Daily time series for the last `windowDays` days
+    const dailyMap = new Map<string, { date: string; day: string; views: number; applies: number }>();
+    const now = new Date();
+    for (let i = windowDays - 1; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 86400000);
+      const iso = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      dailyMap.set(iso, { date: iso, day: label, views: 0, applies: 0 });
+    }
+
+    for (const a of appDocs) {
+      const day = String(a.appliedAt || '').slice(0, 10);
+      const bucket = dailyMap.get(day);
+      if (bucket) bucket.applies += 1;
+    }
+    for (const l of logDocs) {
+      const day = String(l.viewedAt || '').slice(0, 10);
+      const bucket = dailyMap.get(day);
+      if (bucket) bucket.views += 1;
+    }
+
+    const funnel = {
+      applied: appDocs.length,
+      viewed: appDocs.filter((a) => ['viewed', 'shortlisted', 'interview', 'selected'].includes(String(a.status))).length,
+      shortlisted: appDocs.filter((a) => ['shortlisted', 'interview', 'selected'].includes(String(a.status))).length,
+      interview: appDocs.filter((a) => ['interview', 'selected'].includes(String(a.status))).length,
+      selected: appDocs.filter((a) => a.status === 'selected').length,
+      rejected: appDocs.filter((a) => a.status === 'rejected').length,
+    };
+
+    const jobPerformance = jobDocs.map((j) => {
+      const jId = String(j.id);
+      const jApps = appDocs.filter((a) => String(a.jobId) === jId);
+      const views = Number(j.viewsCount ?? j.views ?? 0);
+      const appliesCount = jApps.length;
+      const shortlistedCount = jApps.filter((a) => ['shortlisted', 'interview', 'selected'].includes(String(a.status))).length;
+      const interviewCount = jApps.filter((a) => ['interview', 'selected'].includes(String(a.status))).length;
+      const hiredCount = jApps.filter((a) => a.status === 'selected').length;
+      return {
+        jobId: jId,
+        title: String(j.title || 'Untitled'),
+        district: String(j.district || ''),
+        status: String(j.status || 'active'),
+        views,
+        appliesCount,
+        shortlistedCount,
+        interviewCount,
+        hiredCount,
+        conversionRate: views > 0 ? Math.round((appliesCount / views) * 100) : 0,
+      };
+    });
+
+    const teamMap = new Map<
+      string,
+      { recruiterId: string; profileViews: number; resumeDownloads: number; shortlists: number; interviewsScheduled: number }
+    >();
+    const ensureMember = (rid: string) => {
+      if (!teamMap.has(rid)) {
+        teamMap.set(rid, {
+          recruiterId: rid,
+          profileViews: 0,
+          resumeDownloads: 0,
+          shortlists: 0,
+          interviewsScheduled: 0,
+        });
+      }
+      return teamMap.get(rid)!;
+    };
+    for (const l of logDocs) {
+      const m = ensureMember(String(l.recruiterUserId || 'unknown'));
+      if (l.action === 'profile_view') m.profileViews += 1;
+      else if (l.action === 'resume_download') m.resumeDownloads += 1;
+      else if (l.action === 'shortlist') m.shortlists += 1;
+    }
+    for (const iv of interviewDocs) {
+      const m = ensureMember(String(iv.recruiterId || 'unknown'));
+      m.interviewsScheduled += 1;
+    }
+
+    let shortlistDaysSum = 0;
+    let shortlistSamples = 0;
+    for (const a of appDocs) {
+      const timeline = Array.isArray(a.timeline) ? (a.timeline as Record<string, unknown>[]) : [];
+      const sl = timeline.find((t) => t.status === 'shortlisted');
+      if (sl && a.appliedAt && sl.at) {
+        const diff = (new Date(String(sl.at)).getTime() - new Date(String(a.appliedAt)).getTime()) / 86400000;
+        if (Number.isFinite(diff) && diff >= 0) {
+          shortlistDaysSum += diff;
+          shortlistSamples += 1;
+        }
+      }
+    }
+
+    return {
+      dailySeries: Array.from(dailyMap.values()),
+      funnel,
+      jobPerformance,
+      teamActivity: Array.from(teamMap.values()),
+      avgTimeToShortlistDays: shortlistSamples > 0 ? Number((shortlistDaysSum / shortlistSamples).toFixed(1)) : 0,
+      totalInterviews: interviewDocs.length,
     };
   },
 

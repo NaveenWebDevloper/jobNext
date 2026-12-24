@@ -1,9 +1,13 @@
 import express from 'express';
+import http from 'http';
 import path from 'path';
+import { Server as SocketIOServer } from 'socket.io';
 import { fileURLToPath } from 'url';
 import { app } from './app';
 import { connectDb } from './core/db';
 import { env } from './core/env';
+import { eventBus } from './core/events';
+import { verifyAccessToken } from './core/middleware/auth';
 import { seedIfEmpty } from './core/seed';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,7 +37,36 @@ async function startServer() {
     });
   }
 
-  app.listen(env.PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  const io = new SocketIOServer(httpServer, {
+    cors: { origin: true, credentials: true },
+    path: '/socket.io',
+  });
+
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token as string | undefined;
+    if (!token) return next();
+    try {
+      const payload = verifyAccessToken(token);
+      socket.data.userId = payload.userId;
+      void socket.join(`user:${payload.userId}`);
+    } catch {
+      // allow unauthenticated socket without joining user room
+    }
+    next();
+  });
+
+  eventBus.onNotification((payload) => {
+    io.to(`user:${payload.userId}`).emit('notification:new', payload);
+  });
+
+  eventBus.onMessage((payload) => {
+    for (const uid of payload.recipientUserIds) {
+      io.to(`user:${uid}`).emit('message:new', payload);
+    }
+  });
+
+  httpServer.listen(env.PORT, '0.0.0.0', () => {
     console.log(`JobzNext Modular Monolith listening on http://localhost:${env.PORT}`);
   });
 }
@@ -43,4 +76,3 @@ if (!env.IS_VERCEL) {
 }
 
 export { app };
-

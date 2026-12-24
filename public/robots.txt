@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /employer
+
+Sitemap: https://jobznext.com/sitemap.xml
+

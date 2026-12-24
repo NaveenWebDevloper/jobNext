@@ -32,7 +32,7 @@ import type {
   WalkInEvent,
   WorkMode,
 } from '../types';
-import { apiRequest, setAuthToken } from './http';
+import { apiRequest, getAuthToken, setAuthToken } from './http';
 
 export interface JobSearchParams {
   q?: string;
@@ -52,7 +52,10 @@ export interface JobSearchParams {
   verifiedOnly?: boolean;
   govtOnly?: boolean;
   overseasOnly?: boolean;
-  sort?: 'newest' | 'salary_desc' | 'relevant';
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  sort?: 'newest' | 'salary_desc' | 'relevant' | 'nearest';
   page?: number;
   limit?: number;
 }
@@ -87,6 +90,13 @@ export const authService = {
     });
     setAuthToken(res.token);
     return res.user;
+  },
+
+  async sendOtp(phone: string, purpose: 'login' | 'phone_verify' = 'login'): Promise<{ ok: boolean; mode: string; devOtp?: string }> {
+    return apiRequest('/auth/otp-send', {
+      method: 'POST',
+      body: JSON.stringify({ phone, purpose }),
+    });
   },
 
   async loginWithOtp(
@@ -186,8 +196,15 @@ export const authService = {
     });
   },
 
-  async logoutAllSessions(userId: string): Promise<User> {
-    return apiRequest(`/users/${userId}/revoke-sessions`, { method: 'POST' });
+  async logoutAllSessions(_userId?: string): Promise<{ ok: boolean }> {
+    return apiRequest('/auth/logout-all', { method: 'POST' });
+  },
+
+  async toggleMfa(enabled: boolean): Promise<{ user: User }> {
+    return apiRequest('/auth/mfa/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    });
   },
 
   async deleteAccount(_userId: string): Promise<void> {
@@ -225,8 +242,20 @@ function fetchFacetsCached() {
 }
 
 export const jobsService = {
-  async searchJobs(params: JobSearchParams): Promise<PaginatedResult<Job>> {
+  async searchJobs(params: JobSearchParams): Promise<PaginatedResult<Job & { distanceKm?: number }>> {
     return apiRequest(`/jobs${buildQuery(params as Record<string, unknown>)}`);
+  },
+
+  async getRecommendedJobs(params?: {
+    lat?: number;
+    lng?: number;
+    radiusKm?: number;
+    limit?: number;
+  }): Promise<{
+    items: (Job & { matchScore?: number; distanceKm?: number; matchReasons?: string[] })[];
+    usedGps: boolean;
+  }> {
+    return apiRequest(`/jobs/recommended${buildQuery((params || {}) as Record<string, unknown>)}`);
   },
 
   async getJobsByIds(ids: string[]): Promise<Job[]> {
@@ -272,6 +301,17 @@ export const jobsService = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     });
+  },
+
+  async updateJob(jobId: string, patch: Partial<Job>): Promise<Job> {
+    return apiRequest(`/jobs/${jobId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async deleteJob(jobId: string): Promise<void> {
+    await apiRequest(`/jobs/${jobId}`, { method: 'DELETE' });
   },
 };
 
@@ -389,6 +429,17 @@ export const notificationsService = {
 
   async listThreads(_userId: string, _role: UserRole): Promise<MessageThread[]> {
     return apiRequest('/messaging/threads');
+  },
+
+  async createOrGetThread(payload: {
+    seekerId: string;
+    jobId?: string;
+    jobTitle?: string;
+  }): Promise<MessageThread> {
+    return apiRequest('/messaging/threads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   async sendMessage(
@@ -510,9 +561,105 @@ export const contentService = {
   },
 };
 
+export interface SubscriptionPlanItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  priceInr: number;
+  validityDays: number;
+  jobLimit: number;
+  resumeUnlockCredits: number;
+  featuredJobsLimit: number;
+  recruiterSeats: number;
+  features: string[];
+  active: boolean;
+  sortOrder?: number;
+}
+
+export interface EmployerSubscriptionItem {
+  id: string;
+  companyId: string;
+  planId: string;
+  planName: string;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  jobLimit: number;
+  jobsUsed: number;
+  creditsRemaining: number;
+  featuredRemaining: number;
+}
+
+export const subscriptionsService = {
+  async listPlans(all = false): Promise<SubscriptionPlanItem[]> {
+    return apiRequest(`/subscriptions/plans${all ? '?all=true' : ''}`);
+  },
+  async upsertPlan(plan: Partial<SubscriptionPlanItem>): Promise<SubscriptionPlanItem> {
+    return apiRequest('/subscriptions/plans', {
+      method: 'POST',
+      body: JSON.stringify(plan),
+    });
+  },
+  async deletePlan(id: string): Promise<void> {
+    await apiRequest(`/subscriptions/plans/${id}`, { method: 'DELETE' });
+  },
+  async getMySubscription(companyId?: string): Promise<EmployerSubscriptionItem | null> {
+    return apiRequest(`/subscriptions/mine${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ''}`);
+  },
+  async cancelSubscription(companyId?: string): Promise<EmployerSubscriptionItem> {
+    return apiRequest('/subscriptions/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ companyId }),
+    });
+  },
+};
+
 export const paymentsService = {
   async getCompanyTransactions(companyId: string): Promise<TransactionRecord[]> {
     return apiRequest(`/billing/transactions?companyId=${companyId}`);
+  },
+
+  async getCreditLedger(companyId?: string): Promise<{
+    unlocks: { id: string; candidateId: string; recruiterUserId: string; viewedAt: string }[];
+    purchases: TransactionRecord[];
+  }> {
+    return apiRequest(`/billing/credit-ledger${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ''}`);
+  },
+
+  async createOrder(payload: {
+    companyId: string;
+    planId?: string;
+    planName?: string;
+    basePriceInr?: number;
+    gstin?: string;
+    couponCode?: string;
+    isIntraState?: boolean;
+  }): Promise<{
+    mode: 'mock' | 'razorpay';
+    keyId: string;
+    orderId: string;
+    amountPaise: number;
+    currency: string;
+    transaction: TransactionRecord;
+    planId?: string;
+  }> {
+    return apiRequest('/payments/create-order', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async verifyPayment(payload: {
+    orderId: string;
+    paymentId?: string;
+    signature?: string;
+    planId?: string;
+  }): Promise<TransactionRecord> {
+    return apiRequest('/payments/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   async checkoutPlan(payload: {
@@ -552,6 +699,7 @@ export const adminService = {
     };
     jobsBySector: { sector: string; count: number }[];
     jobsByState: { state: string; count: number }[];
+    signupSeries: { month: string; signups: number }[];
     recentAudits: AuditLogEntry[];
   }> {
     return apiRequest('/admin/dashboard');
@@ -675,6 +823,99 @@ export const adminService = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+  },
+
+  async deleteUser(userId: string) {
+    return apiRequest(`/users/${userId}`, { method: 'DELETE' });
+  },
+
+  async listUsers(params: { q?: string; role?: string; blocked?: string; page?: number; limit?: number }): Promise<PaginatedResult<User>> {
+    return apiRequest(`/users${buildQuery(params as Record<string, unknown>)}`);
+  },
+
+  async listCandidatesAdmin(params?: { q?: string; district?: string; skill?: string }): Promise<User[]> {
+    return apiRequest(`/users/candidates${buildQuery((params || {}) as Record<string, unknown>)}`);
+  },
+
+  async listResumes(params?: {
+    category?: string;
+    verificationStatus?: string;
+    userId?: string;
+    q?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    items: (CandidateDocumentItem & { ownerName: string; ownerEmail: string; ownerRole: string })[];
+    total: number;
+    page: number;
+    totalPages: number;
+  }> {
+    return apiRequest(`/admin/resumes${buildQuery((params || {}) as Record<string, unknown>)}`);
+  },
+
+  async verifyResume(id: string, verificationStatus: 'pending' | 'verified' | 'rejected') {
+    return apiRequest(`/admin/resumes/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ verificationStatus }),
+    });
+  },
+
+  async deleteResume(id: string) {
+    return apiRequest(`/admin/resumes/${id}`, { method: 'DELETE' });
+  },
+
+  async listSubscriptions(status = 'all'): Promise<(EmployerSubscriptionItem & { companyName: string })[]> {
+    return apiRequest(`/admin/subscriptions?status=${encodeURIComponent(status)}`);
+  },
+
+  async grantSubscription(companyId: string, planId: string) {
+    return apiRequest('/admin/subscriptions/grant', {
+      method: 'POST',
+      body: JSON.stringify({ companyId, planId }),
+    });
+  },
+
+  async cancelSubscriptionAdmin(subscriptionId: string) {
+    return apiRequest(`/admin/subscriptions/${subscriptionId}/cancel`, { method: 'POST' });
+  },
+
+  async getReports(days = 30): Promise<{
+    days: number;
+    revenueSummary: {
+      paidCount: number;
+      paidTotalInr: number;
+      gstCollectedInr: number;
+      refundedCount: number;
+      refundedTotalInr: number;
+    };
+    districtBreakdown: { district: string; jobs: number; seekers: number }[];
+    applicationFunnel: {
+      applied: number;
+      shortlisted: number;
+      interview: number;
+      selected: number;
+      rejected: number;
+    };
+    supportSummary: {
+      total: number;
+      open: number;
+      inProgress: number;
+      resolved: number;
+      fraudReports: number;
+      grievances: number;
+    };
+  }> {
+    return apiRequest(`/admin/reports?days=${days}`);
+  },
+
+  async listAuditLogs(params?: {
+    actorEmail?: string;
+    action?: string;
+    targetType?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<AuditLogEntry>> {
+    return apiRequest(`/audit/logs${buildQuery((params || {}) as Record<string, unknown>)}`);
   },
 
   async moderateJob(jobId: string, status: JobStatus, _actorEmail: string) {
@@ -988,6 +1229,39 @@ export interface SavedSearchItem {
   createdAt: string;
 }
 
+export interface RecruiterAnalytics {
+  dailySeries: { date: string; day: string; views: number; applies: number }[];
+  funnel: {
+    applied: number;
+    viewed: number;
+    shortlisted: number;
+    interview: number;
+    selected: number;
+    rejected: number;
+  };
+  jobPerformance: {
+    jobId: string;
+    title: string;
+    district: string;
+    status: string;
+    views: number;
+    appliesCount: number;
+    shortlistedCount: number;
+    interviewCount: number;
+    hiredCount: number;
+    conversionRate: number;
+  }[];
+  teamActivity: {
+    recruiterId: string;
+    profileViews: number;
+    resumeDownloads: number;
+    shortlists: number;
+    interviewsScheduled: number;
+  }[];
+  avgTimeToShortlistDays: number;
+  totalInterviews: number;
+}
+
 export const recruiterService = {
   async getDashboardStats(): Promise<{
     discoverableCandidates: number;
@@ -997,6 +1271,10 @@ export const recruiterService = {
     recentViewsCount: number;
   }> {
     return apiRequest('/recruiter/dashboard-stats');
+  },
+
+  async getAnalytics(days = 7): Promise<RecruiterAnalytics> {
+    return apiRequest(`/recruiter/analytics?days=${days}`);
   },
 
   async searchCandidates(filters: Record<string, unknown>): Promise<{
@@ -1081,5 +1359,146 @@ export const recruiterService = {
 
   async listRecentViews(): Promise<ResdexCandidateSummary[]> {
     return apiRequest('/recruiter/recent-views');
+  },
+};
+
+export interface InterviewRecord {
+  id: string;
+  applicationId?: string;
+  jobId: string;
+  jobTitle: string;
+  companyId: string;
+  companyName: string;
+  seekerId: string;
+  seekerName: string;
+  recruiterId: string;
+  recruiterName: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  mode: 'video' | 'phone' | 'in_person';
+  locationOrLink: string;
+  status: 'scheduled' | 'confirmed' | 'reschedule_requested' | 'completed' | 'cancelled';
+  outcome: 'pending' | 'selected' | 'next_round' | 'rejected';
+  notes: string;
+}
+
+export const interviewsService = {
+  async list(): Promise<InterviewRecord[]> {
+    return apiRequest('/interviews');
+  },
+  async create(payload: {
+    applicationId?: string;
+    jobId: string;
+    seekerId: string;
+    scheduledAt: string;
+    durationMinutes?: number;
+    mode: 'video' | 'phone' | 'in_person';
+    locationOrLink?: string;
+    notes?: string;
+  }): Promise<InterviewRecord> {
+    return apiRequest('/interviews', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async update(
+    id: string,
+    patch: Partial<Pick<InterviewRecord, 'status' | 'outcome' | 'scheduledAt' | 'mode' | 'locationOrLink' | 'notes'>>
+  ): Promise<InterviewRecord> {
+    return apiRequest(`/interviews/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+};
+
+export interface RecruiterTeamMember {
+  id?: string;
+  userId?: string;
+  name?: string;
+  email: string;
+  role: 'owner' | 'recruiter' | 'viewer';
+  permissions?: {
+    canPostJobs: boolean;
+    canSearchCandidates: boolean;
+    canDownloadResumes: boolean;
+    canScheduleInterviews: boolean;
+  };
+  status?: string;
+}
+
+export const recruitersTeamService = {
+  async list(): Promise<{ companyId: string; companyName: string; members: RecruiterTeamMember[] }> {
+    return apiRequest('/recruiters');
+  },
+  async invite(payload: {
+    name?: string;
+    email: string;
+    teamRole: 'owner' | 'recruiter' | 'viewer';
+    permissions?: RecruiterTeamMember['permissions'];
+  }): Promise<{ member: RecruiterTeamMember; members: RecruiterTeamMember[] }> {
+    return apiRequest('/recruiters', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async update(memberId: string, patch: Partial<RecruiterTeamMember>): Promise<{ members: RecruiterTeamMember[] }> {
+    return apiRequest(`/recruiters/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+  async remove(memberId: string): Promise<{ members: RecruiterTeamMember[] }> {
+    return apiRequest(`/recruiters/${memberId}`, { method: 'DELETE' });
+  },
+};
+
+export const resumesService = {
+  async uploadResume(file: File, isDefault = true): Promise<{ document: CandidateDocumentItem; resume: unknown }> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('isDefault', String(isDefault));
+    return apiRequest('/resumes/upload', {
+      method: 'POST',
+      body: form,
+    });
+  },
+  getDownloadPath(resumeId: string): string {
+    return `/api/v1/resumes/${encodeURIComponent(resumeId)}`;
+  },
+  async downloadResume(resumeId: string, fallbackName = 'resume.pdf'): Promise<void> {
+    const token = getAuthToken();
+    const res = await fetch(`/api/v1/resumes/${encodeURIComponent(resumeId)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      let msg = `Download failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body?.error) msg = body.error;
+      } catch {
+        // ignore parse error
+      }
+      throw new Error(msg);
+    }
+    const contentType = res.headers.get('content-type') || '';
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    if (contentType.includes('text/html')) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+  async deleteResume(resumeId: string): Promise<void> {
+    await apiRequest(`/resumes/${resumeId}`, { method: 'DELETE' });
   },
 };

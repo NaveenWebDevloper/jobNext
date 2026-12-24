@@ -32,8 +32,10 @@ import {
 } from './pages/TrustAndSeoPages';
 
 const PreparePage = lazy(() => import('./pages/PreparePage').then((m) => ({ default: m.PreparePage })));
+const PublicResumePage = lazy(() => import('./pages/PublicResumePage').then((m) => ({ default: m.PublicResumePage })));
 const SeekerHomePage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerHomePage })));
 const SeekerApplicationsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerApplicationsPage })));
+const SeekerInterviewsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerInterviewsPage })));
 const SeekerSavedJobsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerSavedJobsPage })));
 const SeekerAlertsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerAlertsPage })));
 const SeekerMessagesPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerMessagesPage })));
@@ -48,6 +50,8 @@ const EmployerFindCandidatesPage = lazy(() => import('./pages/employer/EmployerP
 const EmployerInterviewsPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerInterviewsPage })));
 const EmployerBillingPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerBillingPage })));
 const EmployerCompanyTeamPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerCompanyTeamPage })));
+const EmployerReportsPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerReportsPage })));
+const EmployerMessagesPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerMessagesPage })));
 
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminDashboardPage })));
 const AdminVerificationPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminVerificationPage })));
@@ -58,6 +62,8 @@ const AdminMastersPage = lazy(() => import('./pages/admin/AdminPages').then((m) 
 const AdminPaymentsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminPaymentsPage })));
 const AdminSupportPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminSupportPage })));
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminSettingsPage })));
+const AdminCandidatesResumesPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminCandidatesResumesPage })));
+const AdminReportsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminReportsPage })));
 
 function RouteFallback() {
   return (
@@ -109,6 +115,9 @@ export default function App() {
           <BrowserRouter>
             <Suspense fallback={<RouteFallback />}>
             <Routes>
+              {/* Public Shareable Resume */}
+              <Route path="/r/:slug" element={<PublicResumePage />} />
+
               {/* Public Site */}
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<HomePage />} />
@@ -130,7 +139,45 @@ export default function App() {
                 <Route path="/grievance" element={<ContactAndReportPage defaultCategory="grievance" />} />
                 <Route path="/report" element={<ContactAndReportPage defaultCategory="fraud_report" />} />
 
-                {/* Programmatic SEO Landing Pages */}
+                {/* Programmatic & Category SEO Landing Pages */}
+                <Route
+                  path="/it-jobs"
+                  element={
+                    <SeoLandingPage
+                      title="IT & Software Jobs in Andhra Pradesh & Telangana"
+                      description="Explore verified Full-Stack, React, Node.js, Java, QA, Cloud, and Data Engineering openings across AP & Telangana."
+                      sector="it-software"
+                    />
+                  }
+                />
+                <Route
+                  path="/non-it-jobs"
+                  element={
+                    <SeoLandingPage
+                      title="Non-IT, Banking, Pharma, Manufacturing & Trade Jobs"
+                      description="Explore verified openings across Banking, Healthcare, Manufacturing, Sales, Logistics, and Skilled Trades."
+                    />
+                  }
+                />
+                <Route
+                  path="/fresher-jobs"
+                  element={
+                    <SeoLandingPage
+                      title="Fresher & Entry-Level Jobs Across AP & Telangana"
+                      description="Latest graduate, diploma, ITI, and 10th/12th pass fresher jobs with zero-fee verified employers."
+                      fresher
+                    />
+                  }
+                />
+                <Route
+                  path="/work-from-home-jobs"
+                  element={
+                    <SeoLandingPage
+                      title="Work From Home & Remote Jobs"
+                      description="Verified remote and work-from-home roles in Software, Support, Inside Sales, and Operations."
+                    />
+                  }
+                />
                 <Route
                   path="/jobs-in-hyderabad"
                   element={
@@ -264,6 +311,7 @@ export default function App() {
               >
                 <Route index element={<SeekerHomePage />} />
                 <Route path="applications" element={<SeekerApplicationsPage />} />
+                <Route path="interviews" element={<SeekerInterviewsPage />} />
                 <Route path="saved" element={<SeekerSavedJobsPage />} />
                 <Route path="alerts" element={<SeekerAlertsPage />} />
                 <Route path="profile" element={<ProfileResumePage />} />
@@ -272,11 +320,11 @@ export default function App() {
                 <Route path="settings" element={<SeekerSettingsPage />} />
               </Route>
 
-              {/* Employer Panel (8 menu items) */}
+              {/* Employer & Recruiter Panel (8 menu items) */}
               <Route
                 path="/employer"
                 element={
-                  <RoleGuard allowedRoles={['employer', 'agency']}>
+                  <RoleGuard allowedRoles={['employer', 'agency', 'recruiter']}>
                     <EmployerLayout />
                   </RoleGuard>
                 }
@@ -289,6 +337,8 @@ export default function App() {
                 <Route path="interviews" element={<EmployerInterviewsPage />} />
                 <Route path="billing" element={<EmployerBillingPage />} />
                 <Route path="company" element={<EmployerCompanyTeamPage />} />
+                <Route path="reports" element={<EmployerReportsPage />} />
+                <Route path="messages" element={<EmployerMessagesPage />} />
               </Route>
 
               {/* Super Admin Panel (separate login & dense layout) */}
@@ -305,9 +355,11 @@ export default function App() {
                 <Route path="verification" element={<AdminVerificationPage />} />
                 <Route path="moderation" element={<AdminModerationPage />} />
                 <Route path="users" element={<AdminUsersPage />} />
+                <Route path="candidates" element={<AdminCandidatesResumesPage />} />
                 <Route path="content" element={<AdminContentCmsPage />} />
                 <Route path="masters" element={<AdminMastersPage />} />
                 <Route path="payments" element={<AdminPaymentsPage />} />
+                <Route path="reports" element={<AdminReportsPage />} />
                 <Route path="support" element={<AdminSupportPage />} />
                 <Route path="settings" element={<AdminSettingsPage />} />
               </Route>

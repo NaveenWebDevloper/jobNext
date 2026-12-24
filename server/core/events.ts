@@ -19,8 +19,14 @@ export interface NotificationEventPayload {
   userId: string;
   title: string;
   body: string;
-  type: 'application' | 'job' | 'system' | 'message';
+  type: 'application' | 'job' | 'system' | 'message' | 'interview' | 'alert' | 'promo';
   link?: string;
+}
+
+export interface RealtimeMessagePayload {
+  threadId: string;
+  recipientUserIds: string[];
+  message: Record<string, unknown>;
 }
 
 class DomainEventBus extends EventEmitter {
@@ -38,6 +44,14 @@ class DomainEventBus extends EventEmitter {
 
   onNotification(listener: (payload: NotificationEventPayload) => void | Promise<void>) {
     this.on('notification.create', listener);
+  }
+
+  emitMessage(payload: RealtimeMessagePayload) {
+    this.emit('message.new', payload);
+  }
+
+  onMessage(listener: (payload: RealtimeMessagePayload) => void | Promise<void>) {
+    this.on('message.new', listener);
   }
 }
 

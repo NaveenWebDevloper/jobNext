@@ -1,7 +1,10 @@
 import { Router } from 'express';
+import { AppError } from '../../core/errors';
 import { requireAuth } from '../../core/middleware/auth';
+import { getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
+import { ApplicationModel } from './application.model';
 import { applicationService } from './application.service';
 
 export const applicationRouter = Router();
@@ -11,8 +14,11 @@ applicationRouter.post(
   requireAuth,
   requireRole('jobseeker'),
   asyncHandler(async (req, res) => {
-    const { jobId, coverNote, screeningAnswers } = req.body || {};
-    const app = await applicationService.apply(req.auth!.userId, jobId, coverNote, screeningAnswers);
+    const { jobId, coverNote, screeningAnswers, resumeId, resumeName } = req.body || {};
+    const app = await applicationService.apply(req.auth!.userId, jobId, coverNote, screeningAnswers, {
+      resumeId,
+      resumeName,
+    });
     res.status(201).json(app);
   })
 );
@@ -28,11 +34,16 @@ applicationRouter.get(
 applicationRouter.get(
   '/employer',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
+    let companyId = req.query.companyId as string | undefined;
+    if (req.auth!.role !== 'admin') {
+      const ctx = await getAuthorizedCompanyContext(req, companyId);
+      companyId = ctx.companyId;
+    }
     res.json(
       await applicationService.listByEmployer(
-        req.query.companyId as string | undefined,
+        companyId,
         req.query.jobId as string | undefined
       )
     );
@@ -42,12 +53,19 @@ applicationRouter.get(
 applicationRouter.patch(
   '/:id/status',
   requireAuth,
-  requireRole('employer', 'agency', 'admin', 'jobseeker'),
+  requireRole('employer', 'agency', 'recruiter', 'admin', 'jobseeker'),
   asyncHandler(async (req, res) => {
+    if (req.auth!.role !== 'admin' && req.auth!.role !== 'jobseeker') {
+      const app = await ApplicationModel.findOne({ id: String(req.params.id) }).lean();
+      if (!app) throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+      await getAuthorizedCompanyContext(req, String((app as Record<string, unknown>).companyId));
+    }
     const { status, employerNotes, interviewSchedule } = req.body || {};
     const updated = await applicationService.updateStatus(String(req.params.id), status, {
       employerNotes,
       interviewSchedule,
+      actorId: req.auth!.userId,
+      actorName: req.auth!.email,
     });
     res.json(updated);
   })

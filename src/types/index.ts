@@ -1,6 +1,6 @@
 export type Language = 'en' | 'te';
 
-export type UserRole = 'jobseeker' | 'employer' | 'agency' | 'admin';
+export type UserRole = 'jobseeker' | 'employer' | 'agency' | 'recruiter' | 'admin';
 
 export type AdminSubRole =
   | 'super_admin'
@@ -259,6 +259,48 @@ export interface CandidateDocumentItem {
   uploadedAt: string;
 }
 
+export type ResumeSectionId =
+  | 'summary'
+  | 'experience'
+  | 'education'
+  | 'projects'
+  | 'certifications'
+  | 'skills'
+  | 'languages';
+
+export interface ResumeExperienceItem {
+  id?: string;
+  role: string;
+  company: string;
+  location?: string;
+  duration: string;
+  details: string;
+}
+
+export interface ResumeEducationItem {
+  id?: string;
+  degree: string;
+  institution: string;
+  location?: string;
+  year: string;
+  score?: string;
+}
+
+export interface ResumeProjectItem {
+  id?: string;
+  title: string;
+  technologies: string[];
+  link?: string;
+  details: string;
+}
+
+export interface ResumeCertificationItem {
+  id?: string;
+  name: string;
+  issuer: string;
+  year: string;
+}
+
 export interface ResumeBuilderData {
   fullName: string;
   phone: string;
@@ -266,11 +308,28 @@ export interface ResumeBuilderData {
   district: string;
   headline: string;
   summary: string;
-  experience: { role: string; company: string; duration: string; details: string }[];
-  education: { degree: string; institution: string; year: string }[];
+  linkedinUrl?: string;
+  githubUrl?: string;
+  portfolioUrl?: string;
+  photoUrl?: string;
+  showPhoto?: boolean;
+  accentColor?: string;
+  themeId?: string;
+  fontPairingId?: string;
+  headingCase?: 'uppercase' | 'title';
+  photoShape?: 'circle' | 'rounded' | 'square';
+  skillStyle?: 'pills' | 'grid3' | 'dots' | 'plain';
+  fontScale?: 'compact' | 'standard' | 'comfortable';
+  isPublic?: boolean;
+  publicSlug?: string;
+  experience: ResumeExperienceItem[];
+  education: ResumeEducationItem[];
+  projects?: ResumeProjectItem[];
+  certifications?: ResumeCertificationItem[];
   skills: string[];
   languages: string[];
-  sectionOrder: ('summary' | 'experience' | 'education' | 'skills' | 'languages')[];
+  sectionOrder: ResumeSectionId[];
+  hiddenSections?: ResumeSectionId[];
 }
 
 export interface SeekerProfile {
@@ -355,6 +414,7 @@ export interface Company {
   perks: string[];
   logoInitials: string;
   logoColor: string;
+  logoUrl?: string;
   rating: number;
   reviewCount: number;
   verified: boolean;
@@ -384,6 +444,9 @@ export interface Job {
   companyId: string;
   companyName: string;
   companyVerified: boolean;
+  companyLogoInitials?: string;
+  companyLogoColor?: string;
+  companyLogoUrl?: string;
   title: string;
   titleTe: string;
   sector: SectorId;
@@ -507,6 +570,7 @@ export interface MessageThread {
   seekerId: string;
   seekerName: string;
   blocked: boolean;
+  lastMessageAt?: string;
   messages: {
     id: string;
     senderId: string;

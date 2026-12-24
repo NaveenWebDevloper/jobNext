@@ -20,7 +20,7 @@ const UserSchema = new Schema(
     passwordChangedAt: { type: Date },
     role: {
       type: String,
-      enum: ['jobseeker', 'employer', 'agency', 'admin'],
+      enum: ['jobseeker', 'employer', 'agency', 'recruiter', 'admin'],
       required: true,
       index: true,
     },

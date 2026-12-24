@@ -12,3 +12,4 @@ run().catch((err) => {
   console.error('[Seed CLI] Failed:', err);
   process.exit(1);
 });
+

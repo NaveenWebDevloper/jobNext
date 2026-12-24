@@ -118,17 +118,32 @@ userRouter.post(
   requireRole('admin'),
   asyncHandler(async (req, res) => {
     const { blocked, reason } = req.body || {};
-    const updated = await userService.toggleBlock(
-      String(req.params.id),
-      Boolean(blocked),
-      reason,
-      {
+    const updated = await userService.toggleBlock(String(req.params.id), Boolean(blocked), reason, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.json(updated);
+  })
+);
+
+userRouter.delete(
+  '/:id',
+  requireAuth,
+  requireAdminSubRole('super_admin'),
+  asyncHandler(async (req, res) => {
+    const targetId = String(req.params.id);
+    if (targetId === req.auth!.userId) {
+      res.status(400).json({ error: 'Cannot delete your own admin account' });
+      return;
+    }
+    res.json(
+      await userService.deleteUser(targetId, {
         id: req.auth!.userId,
         email: req.auth!.email,
         role: req.auth!.adminSubRole || req.auth!.role,
-      }
+      })
     );
-    res.json(updated);
   })
 );
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -8,6 +9,7 @@ import {
   Database,
   ExternalLink,
   FileEdit,
+  FileText,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
@@ -24,12 +26,12 @@ import { BrandLogo } from '../components/BrandLogo';
 import { Avatar, Button } from '../components/ui';
 
 const ADMIN_PERMISSIONS: Record<AdminSubRole, string[]> = {
-  super_admin: ['dashboard', 'verification', 'moderation', 'users', 'content', 'masters', 'payments', 'support', 'settings'],
-  moderator: ['dashboard', 'verification', 'moderation', 'users', 'support'],
+  super_admin: ['dashboard', 'verification', 'moderation', 'users', 'candidates', 'content', 'masters', 'payments', 'reports', 'support', 'settings'],
+  moderator: ['dashboard', 'verification', 'moderation', 'users', 'candidates', 'support'],
   content_editor: ['dashboard', 'content', 'masters'],
-  support_agent: ['dashboard', 'users', 'support'],
-  finance: ['dashboard', 'payments'],
-  sales_manager: ['dashboard', 'verification', 'payments', 'settings'],
+  support_agent: ['dashboard', 'users', 'candidates', 'support'],
+  finance: ['dashboard', 'payments', 'reports'],
+  sales_manager: ['dashboard', 'verification', 'payments', 'reports', 'settings'],
 };
 
 export function AdminLayout() {
@@ -63,10 +65,12 @@ export function AdminLayout() {
     { key: 'verification', to: '/admin/verification', label: 'Verification Queue', icon: CheckSquare },
     { key: 'moderation', to: '/admin/moderation', label: 'Job Moderation', icon: ShieldAlert },
     { key: 'users', to: '/admin/users', label: 'Users & Staff', icon: Users },
+    { key: 'candidates', to: '/admin/candidates', label: 'Candidates & Resumes', icon: FileText },
     { key: 'content', to: '/admin/content', label: 'Content & CMS', icon: FileEdit },
     { key: 'masters', to: '/admin/masters', label: 'Masters', icon: Database },
     { key: 'payments', to: '/admin/payments', label: 'Payments & CRM', icon: CreditCard },
-    { key: 'support', to: '/admin/support', label: 'Support & Reports', icon: LifeBuoy },
+    { key: 'reports', to: '/admin/reports', label: 'Reports', icon: BarChart3 },
+    { key: 'support', to: '/admin/support', label: 'Support & Fraud', icon: LifeBuoy },
     { key: 'settings', to: '/admin/settings', label: 'Settings & Audit', icon: Settings },
   ].filter((m) => allowed.includes(m.key));
 

@@ -1,6 +1,8 @@
-import { detectSpamSignals } from '../../../src/utils/domainLogic';
+import { DISTRICT_COORDS } from '../../../src/data/masters';
+import { detectSpamSignals, haversineKm } from '../../../src/utils/domainLogic';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
+import { EmployerSubscriptionModel } from '../billing/billing.model';
 import { CompanyModel } from '../companies/company.model';
 import { BlacklistModel } from '../support/support.model';
 import { GovtNotificationModel, JobModel, WalkInEventModel } from './job.model';
@@ -8,6 +10,16 @@ import { GovtNotificationModel, JobModel, WalkInEventModel } from './job.model';
 function clean<T extends Record<string, unknown>>(doc: T) {
   const { _id, __v, ...rest } = doc;
   return rest;
+}
+
+function buildJobSlug(title: string, district: string, id: string): string {
+  const base = `${title || 'job'} ${district || 'india'}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  const suffix = id.split('-').slice(-1)[0] || String(Date.now()).slice(-5);
+  return `${base || 'job'}-${suffix}`;
 }
 
 export interface JobSearchQuery {
@@ -32,7 +44,10 @@ export interface JobSearchQuery {
   employerUserId?: string;
   companyId?: string;
   ids?: string[];
-  sort?: 'newest' | 'salary_desc' | 'relevant';
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  sort?: 'newest' | 'salary_desc' | 'relevant' | 'nearest';
   page?: number;
   limit?: number;
 }
@@ -45,6 +60,18 @@ export const jobService = {
       query.status = params.status;
     } else if (!params.status && !params.employerUserId && !params.companyId) {
       query.status = 'active';
+      const nowIso = new Date().toISOString();
+      query.$and = [
+        ...(Array.isArray(query.$and) ? (query.$and as Record<string, unknown>[]) : []),
+        {
+          $or: [
+            { expiresAt: { $exists: false } },
+            { expiresAt: '' },
+            { expiresAt: null },
+            { expiresAt: { $gt: nowIso } },
+          ],
+        },
+      ];
     }
 
     if (params.employerUserId) query.employerUserId = params.employerUserId;
@@ -100,6 +127,42 @@ export const jobService = {
 
     const page = Math.max(1, params.page || 1);
     const limit = Math.min(100, Math.max(1, params.limit || 12));
+    const hasGeo = params.lat !== undefined && params.lng !== undefined;
+
+    if (hasGeo && (params.sort === 'nearest' || (params.radiusKm && params.radiusKm > 0))) {
+      const allMatched = await JobModel.find(query).sort(sortSpec).limit(300).lean();
+      const withDist = allMatched
+        .map((doc) => {
+          const j = clean(doc as Record<string, unknown>) as Record<string, unknown>;
+          const geo = j.geoLocation as { coordinates?: number[] } | undefined;
+          const dc = DISTRICT_COORDS[String(j.district || '')];
+          const jLat = geo?.coordinates?.[1] ?? dc?.lat;
+          const jLng = geo?.coordinates?.[0] ?? dc?.lng;
+          const distanceKm =
+            jLat !== undefined && jLng !== undefined
+              ? haversineKm(params.lat!, params.lng!, jLat, jLng)
+              : undefined;
+          return { ...j, distanceKm } as Record<string, unknown> & { distanceKm?: number };
+        })
+        .filter((j) => {
+          if (!params.radiusKm || params.radiusKm <= 0) return true;
+          if (j.workMode === 'remote') return true;
+          return j.distanceKm !== undefined && j.distanceKm <= params.radiusKm;
+        });
+
+      if (params.sort === 'nearest') {
+        withDist.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+      }
+
+      const total = withDist.length;
+      const items = withDist.slice((page - 1) * limit, page * limit);
+      return {
+        items,
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      };
+    }
 
     const [items, total] = await Promise.all([
       JobModel.find(query)
@@ -111,7 +174,19 @@ export const jobService = {
     ]);
 
     return {
-      items: items.map((j) => clean(j as Record<string, unknown>)),
+      items: items.map((j) => {
+        const cleaned = clean(j as Record<string, unknown>);
+        if (hasGeo) {
+          const geo = cleaned.geoLocation as { coordinates?: number[] } | undefined;
+          const dc = DISTRICT_COORDS[String(cleaned.district || '')];
+          const jLat = geo?.coordinates?.[1] ?? dc?.lat;
+          const jLng = geo?.coordinates?.[0] ?? dc?.lng;
+          if (jLat !== undefined && jLng !== undefined) {
+            return { ...cleaned, distanceKm: haversineKm(params.lat!, params.lng!, jLat, jLng) };
+          }
+        }
+        return cleaned;
+      }),
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
@@ -140,9 +215,9 @@ export const jobService = {
     return { sectorCounts, districtCounts };
   },
 
-  async getById(id: string) {
+  async getById(idOrSlug: string) {
     const job = await JobModel.findOneAndUpdate(
-      { id },
+      { $or: [{ id: idOrSlug }, { slug: idOrSlug }] },
       { $inc: { viewsCount: 1 } },
       { new: true }
     ).lean();
@@ -154,6 +229,29 @@ export const jobService = {
     data: Record<string, unknown>,
     actor: { id: string; email: string; role: string }
   ) {
+    if (typeof data.idempotencyKey === 'string' && data.idempotencyKey.trim()) {
+      const existingByKey = await JobModel.findOne({
+        idempotencyKey: data.idempotencyKey.trim(),
+      }).lean();
+      if (existingByKey) {
+        return clean(existingByKey as Record<string, unknown>);
+      }
+    }
+
+    const recentCutoff = new Date(Date.now() - 60_000).toISOString();
+    const incomingTitle = String(data.title || '').trim();
+    if (data.companyId && incomingTitle) {
+      const recentDuplicate = await JobModel.findOne({
+        companyId: String(data.companyId),
+        title: incomingTitle,
+        district: String(data.district || ''),
+        postedAt: { $gte: recentCutoff },
+      }).lean();
+      if (recentDuplicate) {
+        return clean(recentDuplicate as Record<string, unknown>);
+      }
+    }
+
     const blacklistDocs = await BlacklistModel.find({ type: 'keyword' }).lean();
     const customKeywords = blacklistDocs.map((b) => String((b as Record<string, unknown>).value || ''));
     const spamSignals = detectSpamSignals(
@@ -166,24 +264,101 @@ export const jobService = {
       : null;
 
     const id = `job-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const slug = buildJobSlug(String(data.title || 'job'), String(data.district || 'india'), id);
+    const defaultExpiry = new Date(Date.now() + 30 * 86400000).toISOString();
     const status =
       spamSignals.length > 0
         ? 'pending_review'
         : (data.status as string) || 'active';
 
+    // Enforce active job & featured boost limits for non-draft jobs posted by employers
+    if (data.companyId && status !== 'draft' && actor.role !== 'admin') {
+      const companyId = String(data.companyId);
+      const [activeSub, activeCount] = await Promise.all([
+        EmployerSubscriptionModel.findOne({ companyId, status: 'active' })
+          .sort({ createdAt: -1 })
+          .lean(),
+        JobModel.countDocuments({ companyId, status: { $in: ['active', 'pending_review'] } }),
+      ]);
+      const subObj = activeSub as Record<string, unknown> | null;
+      const planLabel = String((company as Record<string, unknown> | null)?.planName || '').toLowerCase();
+      const fallbackLimit = planLabel.includes('enterprise')
+        ? 999
+        : planLabel.includes('pro') || planLabel.includes('growth')
+          ? 15
+          : planLabel.includes('starter')
+            ? 8
+            : 3;
+      const jobLimit = Number(subObj?.jobLimit ?? fallbackLimit);
+      if (activeCount >= jobLimit) {
+        throw new AppError(
+          `Active job limit (${jobLimit}) reached for your current plan. Upgrade your plan or pause/close an existing job.`,
+          402,
+          'JOB_LIMIT_REACHED'
+        );
+      }
+      if (data.tier === 'featured' && subObj) {
+        const featuredRemaining = Number(subObj.featuredRemaining ?? 0);
+        if (featuredRemaining <= 0) {
+          throw new AppError(
+            'No featured job boosts remaining on your current plan.',
+            402,
+            'FEATURED_LIMIT_REACHED'
+          );
+        }
+        await EmployerSubscriptionModel.updateOne(
+          { id: String(subObj.id) },
+          { $inc: { featuredRemaining: -1, jobsUsed: 1 } }
+        );
+      } else if (subObj) {
+        await EmployerSubscriptionModel.updateOne(
+          { id: String(subObj.id) },
+          { $inc: { jobsUsed: 1 } }
+        );
+      }
+    }
+
+    const districtName = String(data.district || '');
+    const dc = DISTRICT_COORDS[districtName];
+    const compObj = company as Record<string, unknown> | null;
+    const compGeo = compObj?.geoLocation as { coordinates?: number[] } | undefined;
+    const sameDistrictAsCompany =
+      !compObj?.district || String(compObj.district).toLowerCase() === districtName.toLowerCase();
+
+    const lat =
+      typeof data.lat === 'number' && Number.isFinite(data.lat)
+        ? data.lat
+        : sameDistrictAsCompany && compGeo?.coordinates?.length === 2
+          ? compGeo.coordinates[1]
+          : dc?.lat;
+    const lng =
+      typeof data.lng === 'number' && Number.isFinite(data.lng)
+        ? data.lng
+        : sameDistrictAsCompany && compGeo?.coordinates?.length === 2
+          ? compGeo.coordinates[0]
+          : dc?.lng;
+
     const created = await JobModel.create({
       ...data,
       id,
+      slug,
       companyName:
         (data.companyName as string) ||
         (company ? String((company as Record<string, unknown>).name) : 'Regional Employer'),
       companyVerified: company
         ? (company as Record<string, unknown>).verificationStatus === 'approved'
         : false,
+      companyLogoUrl: company ? String((company as Record<string, unknown>).logoUrl || '') : undefined,
+      companyLogoInitials: company ? String((company as Record<string, unknown>).logoInitials || '') : undefined,
+      companyLogoColor: company ? String((company as Record<string, unknown>).logoColor || '') : undefined,
       status,
       spamSignals,
       employerUserId: (data.employerUserId as string) || actor.id,
       postedAt: new Date().toISOString(),
+      expiresAt: (data.expiresAt as string) || defaultExpiry,
+      ...(lat !== undefined && lng !== undefined
+        ? { geoLocation: { type: 'Point', coordinates: [lng, lat] } }
+        : {}),
     });
 
     eventBus.emitAudit({
@@ -214,6 +389,19 @@ export const jobService = {
     ).lean();
     if (!updated) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
 
+    const updatedObj = updated as Record<string, unknown>;
+    if (safePatch.status === 'rejected' && updatedObj.employerUserId) {
+      eventBus.emitNotification({
+        userId: String(updatedObj.employerUserId),
+        title: `Job Rejected: ${updatedObj.title}`,
+        body: safePatch.rejectionReason
+          ? `Reason: ${safePatch.rejectionReason}`
+          : 'Your job listing was rejected during moderation review.',
+        type: 'system',
+        link: '/employer/jobs',
+      });
+    }
+
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -221,11 +409,11 @@ export const jobService = {
       action: 'UPDATE_JOB',
       targetType: 'job',
       targetId: id,
-      target: String((updated as Record<string, unknown>).title || id),
+      target: String(updatedObj.title || id),
       afterSummary: Object.keys(safePatch).join(', '),
     });
 
-    return clean(updated as Record<string, unknown>);
+    return clean(updatedObj);
   },
 
   async deleteJob(id: string, actor: { id: string; email: string; role: string }) {
@@ -244,8 +432,53 @@ export const jobService = {
   },
 
   async listWalkIns() {
-    const items = await WalkInEventModel.find({ active: true }).lean();
-    return items.map((w) => clean(w as Record<string, unknown>));
+    const nowIso = new Date().toISOString();
+    const [events, walkInJobs] = await Promise.all([
+      WalkInEventModel.find({ active: true }).lean(),
+      JobModel.find({
+        status: 'active',
+        isWalkIn: true,
+        $or: [
+          { expiresAt: { $exists: false } },
+          { expiresAt: '' },
+          { expiresAt: null },
+          { expiresAt: { $gt: nowIso } },
+        ],
+      })
+        .sort({ postedAt: -1 })
+        .limit(30)
+        .lean(),
+    ]);
+
+    const normalizedEvents = events.map((w) => clean(w as Record<string, unknown>));
+    const existingIds = new Set(normalizedEvents.map((e) => String(e.id)));
+
+    const mappedJobs = walkInJobs
+      .filter((j) => !existingIds.has(String((j as Record<string, unknown>).id)))
+      .map((doc) => {
+        const j = clean(doc as Record<string, unknown>);
+        return {
+          id: String(j.id),
+          title: String(j.title),
+          titleTe: String(j.titleTe || j.title),
+          companyId: String(j.companyId || ''),
+          companyName: String(j.companyName || 'Employer'),
+          verified: Boolean(j.companyVerified),
+          type: 'walk-in',
+          district: String(j.district || 'Hyderabad'),
+          state: String(j.state || 'TS'),
+          venue: `${j.mandal ? `${j.mandal}, ` : ''}${j.district || 'Hyderabad'}`,
+          date: String(j.postedAt || nowIso).slice(0, 10),
+          time: '10:00 AM – 04:00 PM',
+          roles: Array.isArray(j.skills) ? j.skills.slice(0, 3).map(String) : [String(j.title)],
+          qualification: String(j.qualification || 'Any'),
+          salaryRange: `₹${Number(j.salaryMin || 0).toLocaleString('en-IN')} – ₹${Number(j.salaryMax || 0).toLocaleString('en-IN')}/mo`,
+          jobId: String(j.id),
+          active: true,
+        };
+      });
+
+    return [...normalizedEvents, ...mappedJobs];
   },
 
   async upsertWalkIn(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {

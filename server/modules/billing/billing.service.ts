@@ -1,19 +1,385 @@
+import crypto from 'crypto';
+import Razorpay from 'razorpay';
 import { calculateGstBreakdown } from '../../../src/utils/domainLogic';
+import { env } from '../../core/env';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { CompanyModel } from '../companies/company.model';
-import { CrmLeadModel, TransactionModel } from './billing.model';
+import { CandidateViewLogModel } from '../recruiter/recruiter.model';
+import {
+  CrmLeadModel,
+  EmployerSubscriptionModel,
+  SubscriptionPlanModel,
+  TransactionModel,
+} from './billing.model';
 
 function clean<T extends Record<string, unknown>>(doc: T) {
   const { _id, __v, ...rest } = doc;
   return rest;
 }
 
+function getRazorpayClient(): Razorpay | null {
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return null;
+  return new Razorpay({
+    key_id: env.RAZORPAY_KEY_ID,
+    key_secret: env.RAZORPAY_KEY_SECRET,
+  });
+}
+
+const DEFAULT_PLANS = [
+  {
+    id: 'plan-free',
+    code: 'FREE_EMPLOYER',
+    name: 'Free Employer',
+    description: '3 active jobs · Basic applicant screening & ATS',
+    priceInr: 0,
+    validityDays: 30,
+    jobLimit: 3,
+    resumeUnlockCredits: 10,
+    featuredJobsLimit: 0,
+    recruiterSeats: 1,
+    features: ['3 Active Jobs', '10 Resume Credits', 'Standard ATS Kanban'],
+    active: true,
+    sortOrder: 1,
+  },
+  {
+    id: 'plan-starter',
+    code: 'STARTER_EMPLOYER',
+    name: 'Starter Employer',
+    description: '8 active jobs · 50 resume credits · Walk-in drive tools',
+    priceInr: 1999,
+    validityDays: 30,
+    jobLimit: 8,
+    resumeUnlockCredits: 50,
+    featuredJobsLimit: 1,
+    recruiterSeats: 2,
+    features: ['8 Active Jobs', '50 Resume Unlocks', '1 Featured Job Boost', '2 Recruiter Seats'],
+    active: true,
+    sortOrder: 2,
+  },
+  {
+    id: 'plan-pro',
+    code: 'PROFESSIONAL_EMPLOYER',
+    name: 'Professional Employer',
+    description: '15 active jobs · 120 resume credits · Resdex Boolean search',
+    priceInr: 4999,
+    validityDays: 90,
+    jobLimit: 15,
+    resumeUnlockCredits: 120,
+    featuredJobsLimit: 3,
+    recruiterSeats: 5,
+    features: ['15 Active Jobs', '120 Resume Unlocks', '3 Featured Boosts', '5 Recruiter Seats', 'Hiring Analytics'],
+    active: true,
+    sortOrder: 3,
+  },
+  {
+    id: 'plan-enterprise',
+    code: 'ENTERPRISE_EMPLOYER',
+    name: 'Enterprise Employer',
+    description: 'Unlimited jobs · 500 resume credits · Multi-recruiter & agency',
+    priceInr: 14999,
+    validityDays: 365,
+    jobLimit: 999,
+    resumeUnlockCredits: 500,
+    featuredJobsLimit: 15,
+    recruiterSeats: 25,
+    features: ['Unlimited Jobs', '500 Resume Unlocks', '15 Featured Boosts', '25 Recruiter Seats', 'Dedicated Support'],
+    active: true,
+    sortOrder: 4,
+  },
+];
+
+async function ensureDefaultPlans() {
+  const count = await SubscriptionPlanModel.countDocuments();
+  if (count === 0) {
+    await SubscriptionPlanModel.insertMany(DEFAULT_PLANS);
+  }
+}
+
 export const billingService = {
+  async listPlans(includeInactive = false) {
+    await ensureDefaultPlans();
+    const query = includeInactive ? {} : { active: true };
+    const items = await SubscriptionPlanModel.find(query).sort({ sortOrder: 1, priceInr: 1 }).lean();
+    return items.map((p) => clean(p as Record<string, unknown>));
+  },
+
+  async upsertPlan(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {
+    const id = (data.id as string) || `plan-${Date.now()}`;
+    const code =
+      (data.code as string) ||
+      String(data.name || id)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_');
+    const doc = await SubscriptionPlanModel.findOneAndUpdate(
+      { id },
+      { $set: { ...data, id, code, updatedAt: new Date().toISOString() } },
+      { new: true, upsert: true }
+    ).lean();
+
+    eventBus.emitAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'UPSERT_SUBSCRIPTION_PLAN',
+      targetType: 'billing',
+      targetId: id,
+      target: String(data.name || id),
+    });
+
+    return clean(doc as Record<string, unknown>);
+  },
+
+  async deletePlan(id: string) {
+    await SubscriptionPlanModel.findOneAndDelete({ id });
+    return { ok: true };
+  },
+
+  async getCompanySubscription(companyId: string) {
+    const active = await EmployerSubscriptionModel.findOne({ companyId, status: 'active' })
+      .sort({ createdAt: -1 })
+      .lean();
+    return active ? clean(active as Record<string, unknown>) : null;
+  },
+
+  async activateSubscription(
+    companyId: string,
+    plan: Record<string, unknown>,
+    actor?: { id: string; email: string; role: string }
+  ) {
+    const now = new Date();
+    const validityDays = Number(plan.validityDays || 30);
+    const endsAt = new Date(now.getTime() + validityDays * 86400000).toISOString();
+
+    await EmployerSubscriptionModel.updateMany(
+      { companyId, status: 'active' },
+      { $set: { status: 'expired' } }
+    );
+
+    const sub = await EmployerSubscriptionModel.create({
+      id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      companyId,
+      planId: String(plan.id || 'custom'),
+      planName: String(plan.name),
+      status: 'active',
+      startsAt: now.toISOString(),
+      endsAt,
+      jobLimit: Number(plan.jobLimit || 10),
+      jobsUsed: 0,
+      creditsRemaining: Number(plan.resumeUnlockCredits || 10),
+      featuredRemaining: Number(plan.featuredJobsLimit || 0),
+      createdAt: now.toISOString(),
+    });
+
+    await CompanyModel.updateOne(
+      { id: companyId },
+      {
+        $set: { planName: String(plan.name) },
+        $inc: { jobCreditsRemaining: Number(plan.resumeUnlockCredits || 10) },
+      }
+    );
+
+    if (actor) {
+      eventBus.emitAudit({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'ACTIVATE_SUBSCRIPTION',
+        targetType: 'billing',
+        targetId: companyId,
+        target: String(plan.name),
+      });
+    }
+
+    return sub.toJSON();
+  },
+
   async listTransactions(companyId?: string) {
     const query = companyId ? { companyId } : {};
     const items = await TransactionModel.find(query).sort({ createdAt: -1 }).lean();
     return items.map((t) => clean(t as Record<string, unknown>));
+  },
+
+  async createOrder(payload: {
+    companyId: string;
+    planId?: string;
+    planName?: string;
+    basePriceInr?: number;
+    credits?: number;
+    gstin?: string;
+    couponCode?: string;
+    isIntraState?: boolean;
+  }) {
+    await ensureDefaultPlans();
+    const company = await CompanyModel.findOne({ id: payload.companyId }).lean();
+    if (!company) throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
+
+    const plan = payload.planId
+      ? ((await SubscriptionPlanModel.findOne({ id: payload.planId }).lean()) as Record<string, unknown> | null)
+      : null;
+
+    const rawBase = Number(plan ? plan.priceInr : payload.basePriceInr || 0);
+    const discountedBase =
+      payload.couponCode?.trim().toUpperCase() === 'TELUGU20'
+        ? Math.round(rawBase * 0.8)
+        : rawBase;
+
+    const isIntra =
+      payload.isIntraState ??
+      Boolean(payload.gstin && (payload.gstin.startsWith('36') || payload.gstin.startsWith('37')));
+    const { baseAmount, cgst, sgst, igst, total } = calculateGstBreakdown(discountedBase, isIntra);
+
+    const rz = getRazorpayClient();
+    const receipt = `rcpt_${Date.now()}`;
+    let razorpayOrderId = `order_mock_${Date.now()}`;
+    let paymentMode: 'mock' | 'razorpay' = 'mock';
+
+    if (rz && total > 0) {
+      const order = await rz.orders.create({
+        amount: Math.round(total * 100),
+        currency: 'INR',
+        receipt,
+        notes: {
+          companyId: payload.companyId,
+          planId: String(plan?.id || ''),
+          planName: String(plan?.name || payload.planName || 'Employer Plan'),
+        },
+      });
+      razorpayOrderId = order.id;
+      paymentMode = 'razorpay';
+    }
+
+    const txnId = `txn-${Date.now()}`;
+    const invoiceNumber = `INV-JN-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    const txn = await TransactionModel.create({
+      id: txnId,
+      companyId: payload.companyId,
+      companyName: String((company as Record<string, unknown>).name),
+      planName: String(plan?.name || payload.planName || 'Employer Plan'),
+      amountInr: baseAmount,
+      cgst,
+      sgst,
+      igst,
+      gstInr: cgst + sgst + igst,
+      totalInr: total,
+      status: total === 0 ? 'paid' : 'pending',
+      paymentMode,
+      razorpayOrderId,
+      gstin: payload.gstin || '',
+      invoiceNumber,
+      createdAt: new Date().toISOString(),
+    });
+
+    if (total === 0 && plan) {
+      await this.activateSubscription(payload.companyId, plan);
+    }
+
+    return {
+      mode: paymentMode,
+      keyId: env.RAZORPAY_KEY_ID || 'rzp_test_mock',
+      orderId: razorpayOrderId,
+      amountPaise: Math.round(total * 100),
+      currency: 'INR',
+      transaction: txn.toJSON(),
+      planId: plan?.id,
+    };
+  },
+
+  async verifyAndCapturePayment(
+    payload: {
+      orderId: string;
+      paymentId?: string;
+      signature?: string;
+      planId?: string;
+    },
+    actor: { id: string; email: string; role: string }
+  ) {
+    const existingByPayment = payload.paymentId
+      ? await TransactionModel.findOne({ razorpayPaymentId: payload.paymentId }).lean()
+      : null;
+    if (existingByPayment && (existingByPayment as Record<string, unknown>).status === 'paid') {
+      return clean(existingByPayment as Record<string, unknown>);
+    }
+
+    const txn = await TransactionModel.findOne({ razorpayOrderId: payload.orderId }).lean();
+    if (!txn) throw new AppError('Order transaction not found', 404, 'ORDER_NOT_FOUND');
+
+    const t = txn as Record<string, unknown>;
+    if (t.paymentMode === 'razorpay' && env.RAZORPAY_KEY_SECRET) {
+      const expected = crypto
+        .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
+        .update(`${payload.orderId}|${payload.paymentId || ''}`)
+        .digest('hex');
+      if (!payload.signature || payload.signature !== expected) {
+        throw new AppError('Invalid Razorpay payment signature', 400, 'INVALID_SIGNATURE');
+      }
+    }
+
+    const updated = await TransactionModel.findOneAndUpdate(
+      { id: t.id },
+      {
+        $set: {
+          status: 'paid',
+          razorpayPaymentId: payload.paymentId || `pay_mock_${Date.now()}`,
+        },
+      },
+      { new: true }
+    ).lean();
+
+    const plan = payload.planId
+      ? ((await SubscriptionPlanModel.findOne({ id: payload.planId }).lean()) as Record<string, unknown> | null)
+      : ((await SubscriptionPlanModel.findOne({ name: String(t.planName) }).lean()) as Record<string, unknown> | null);
+
+    if (plan) {
+      await this.activateSubscription(String(t.companyId), plan, actor);
+    }
+
+    return clean(updated as Record<string, unknown>);
+  },
+
+  async handleWebhook(rawBody: string, signatureHeader?: string) {
+    if (env.RAZORPAY_WEBHOOK_SECRET) {
+      const expected = crypto
+        .createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET)
+        .update(rawBody)
+        .digest('hex');
+      if (!signatureHeader || signatureHeader !== expected) {
+        throw new AppError('Invalid Razorpay webhook signature', 400, 'INVALID_WEBHOOK_SIGNATURE');
+      }
+    }
+
+    const event = JSON.parse(rawBody || '{}') as {
+      event?: string;
+      payload?: { payment?: { entity?: { id?: string; order_id?: string } } };
+    };
+    const paymentEntity = event.payload?.payment?.entity;
+    const paymentId = paymentEntity?.id;
+    const orderId = paymentEntity?.order_id;
+
+    if (event.event === 'payment.captured' && orderId && paymentId) {
+      // Idempotency check
+      const alreadyProcessed = await TransactionModel.findOne({ razorpayPaymentId: paymentId }).lean();
+      if (alreadyProcessed) {
+        return { ok: true, idempotent: true };
+      }
+      const txn = await TransactionModel.findOneAndUpdate(
+        { razorpayOrderId: orderId, status: { $ne: 'paid' } },
+        { $set: { status: 'paid', razorpayPaymentId: paymentId } },
+        { new: true }
+      ).lean();
+
+      if (txn) {
+        const t = txn as Record<string, unknown>;
+        const plan = (await SubscriptionPlanModel.findOne({ name: String(t.planName) }).lean()) as
+          | Record<string, unknown>
+          | null;
+        if (plan) {
+          await this.activateSubscription(String(t.companyId), plan);
+        }
+      }
+    }
+
+    return { ok: true };
   },
 
   async purchasePlan(
@@ -42,6 +408,7 @@ export const billingService = {
       gstInr: cgst + sgst + igst,
       totalInr: total,
       status: 'paid',
+      paymentMode: 'mock',
       invoiceNumber,
       createdAt: new Date().toISOString(),
     });
@@ -101,6 +468,44 @@ export const billingService = {
     });
 
     return clean(updated as Record<string, unknown>);
+  },
+
+  async cancelSubscription(companyId: string, actor: { id: string; email: string; role: string }) {
+    const updated = await EmployerSubscriptionModel.findOneAndUpdate(
+      { companyId, status: 'active' },
+      { $set: { status: 'cancelled' } },
+      { new: true }
+    ).lean();
+    if (!updated) throw new AppError('No active subscription found', 404, 'SUBSCRIPTION_NOT_FOUND');
+
+    eventBus.emitAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'CANCEL_SUBSCRIPTION',
+      targetType: 'billing',
+      targetId: companyId,
+      target: String((updated as Record<string, unknown>).planName || companyId),
+    });
+
+    return clean(updated as Record<string, unknown>);
+  },
+
+  async getCreditLedger(companyId: string) {
+    const [unlocks, txns] = await Promise.all([
+      CandidateViewLogModel.find({ companyId, action: 'resume_download' })
+        .sort({ viewedAt: -1 })
+        .limit(50)
+        .lean(),
+      TransactionModel.find({ companyId, status: 'paid' })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean(),
+    ]);
+    return {
+      unlocks: unlocks.map((u) => clean(u as Record<string, unknown>)),
+      purchases: txns.map((t) => clean(t as Record<string, unknown>)),
+    };
   },
 
   async listLeads() {

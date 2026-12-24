@@ -56,16 +56,26 @@ export function AuthPage() {
     }
   };
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (phone.replace(/\D/g, '').length < 10) {
       setErrorMsg('Please enter a valid 10-digit mobile number.');
       return;
     }
     setErrorMsg(null);
-    setOtpSent(true);
-    setResendSec(30);
-    showToast('OTP sent to your mobile number.', 'info');
+    try {
+      const res = await authService.sendOtp(phone);
+      setOtpSent(true);
+      setResendSec(30);
+      showToast(
+        res.devOtp
+          ? `OTP sent to your mobile number (Demo/Dev OTP: ${res.devOtp}).`
+          : 'OTP sent to your mobile number.',
+        'info'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to send OTP');
+    }
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {

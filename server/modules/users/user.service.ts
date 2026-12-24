@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
+import { CompanyModel } from '../companies/company.model';
 import { UserModel } from './user.model';
 
 function stripInternal<T extends Record<string, unknown>>(doc: T) {
@@ -44,8 +45,37 @@ export const userService = {
       UserModel.countDocuments(query),
     ]);
 
+    const companyIds = Array.from(
+      new Set(
+        items
+          .map((u) => (u as Record<string, unknown>).companyId)
+          .filter((cid): cid is string => Boolean(cid))
+      )
+    );
+    const companies =
+      companyIds.length > 0
+        ? await CompanyModel.find({ id: { $in: companyIds } })
+            .select('id name logoUrl logoInitials logoColor')
+            .lean()
+        : [];
+    const compMap = new Map(
+      companies.map((c) => [String((c as Record<string, unknown>).id), c as Record<string, unknown>])
+    );
+
     return {
-      items: items.map((u) => stripInternal(u as Record<string, unknown>)),
+      items: items.map((u) => {
+        const cleaned = stripInternal(u as Record<string, unknown>);
+        const cid = cleaned.companyId ? String(cleaned.companyId) : undefined;
+        const comp = cid ? compMap.get(cid) : undefined;
+        if (!comp) return cleaned;
+        return {
+          ...cleaned,
+          companyName: comp.name ? String(comp.name) : undefined,
+          companyLogoUrl: comp.logoUrl ? String(comp.logoUrl) : undefined,
+          companyLogoInitials: comp.logoInitials ? String(comp.logoInitials) : undefined,
+          companyLogoColor: comp.logoColor ? String(comp.logoColor) : undefined,
+        };
+      }),
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
@@ -209,6 +239,26 @@ export const userService = {
     });
 
     return stripInternal(updated as Record<string, unknown>);
+  },
+
+  async deleteUser(id: string, actor: { id: string; email: string; role: string }) {
+    if (id === actor.id) {
+      throw new AppError('You cannot delete your own account', 400, 'SELF_DELETE_FORBIDDEN');
+    }
+    const deleted = await UserModel.findOneAndDelete({ id }).lean();
+    if (!deleted) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+
+    eventBus.emitAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'DELETE_USER',
+      targetType: 'user',
+      targetId: id,
+      target: String((deleted as Record<string, unknown>).email || id),
+    });
+
+    return { ok: true };
   },
 
   async searchCandidates(params: { q?: string; district?: string; skill?: string }) {

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { AdminSubRole, UserRole } from '../../../src/types';
@@ -27,11 +28,16 @@ export function signAccessToken(payload: AuthTokenPayload): string {
 export function signRefreshToken(payload: AuthTokenPayload): string {
   return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
     expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'],
+    jwtid: crypto.randomUUID(),
   });
 }
 
 export function verifyAccessToken(token: string): AuthTokenPayload {
   return jwt.verify(token, env.JWT_SECRET) as AuthTokenPayload;
+}
+
+export function verifyRefreshToken(token: string): AuthTokenPayload & { jti?: string } {
+  return jwt.verify(token, env.JWT_REFRESH_SECRET) as AuthTokenPayload & { jti?: string };
 }
 
 export function extractToken(req: Request): string | null {

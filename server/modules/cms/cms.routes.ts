@@ -59,6 +59,18 @@ cmsRouter.delete(
   })
 );
 
+cmsRouter.post(
+  '/banners/:id/track',
+  asyncHandler(async (req, res) => {
+    const field = req.body?.action === 'click' ? 'clicks' : 'impressions';
+    await (await import('./cms.model')).PromoBannerModel.updateOne(
+      { id: String(req.params.id) },
+      { $inc: { [field]: 1 } }
+    );
+    res.json({ ok: true });
+  })
+);
+
 cmsRouter.get(
   '/blogs',
   asyncHandler(async (req, res) => {

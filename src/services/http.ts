@@ -20,24 +20,66 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.token) {
+        setAuthToken(data.token);
+        return String(data.token);
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  _retried = false
 ): Promise<T> {
   const token = getAuthToken();
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token && !headers.Authorization) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(path.startsWith('/api') ? path : `/api/v1${path}`, {
+  const url = path.startsWith('/api') ? path : `/api/v1${path}`;
+  const res = await fetch(url, {
     ...options,
     headers,
     credentials: 'include',
   });
+
+  if (
+    res.status === 401 &&
+    !_retried &&
+    !path.includes('/auth/refresh') &&
+    !path.includes('/auth/login')
+  ) {
+    const refreshedToken = await tryRefreshAccessToken();
+    if (refreshedToken) {
+      return apiRequest<T>(path, options, true);
+    }
+  }
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
@@ -54,4 +96,3 @@ export async function apiRequest<T>(
 
   return res.json() as Promise<T>;
 }
-

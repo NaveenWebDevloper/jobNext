@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
+import { getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { billingService } from './billing.service';
@@ -9,9 +10,14 @@ export const billingRouter = Router();
 billingRouter.get(
   '/transactions',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
-    const companyId = req.query.companyId as string | undefined;
+    const requestedCompanyId = req.query.companyId as string | undefined;
+    if (req.auth!.role === 'admin' && !requestedCompanyId) {
+      res.json(await billingService.listTransactions(undefined));
+      return;
+    }
+    const { companyId } = await getAuthorizedCompanyContext(req, requestedCompanyId);
     res.json(await billingService.listTransactions(companyId));
   })
 );
@@ -21,7 +27,8 @@ billingRouter.post(
   requireAuth,
   requireRole('employer', 'agency', 'admin'),
   asyncHandler(async (req, res) => {
-    const { companyId, planName, basePriceInr, credits } = req.body || {};
+    const { companyId } = await getAuthorizedCompanyContext(req, req.body?.companyId);
+    const { planName, basePriceInr, credits } = req.body || {};
     const txn = await billingService.purchasePlan(
       companyId,
       planName,
@@ -54,6 +61,16 @@ billingRouter.post(
       }
     );
     res.json(updated);
+  })
+);
+
+billingRouter.get(
+  '/credit-ledger',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  asyncHandler(async (req, res) => {
+    const { companyId } = await getAuthorizedCompanyContext(req, req.query.companyId as string | undefined);
+    res.json(await billingService.getCreditLedger(companyId));
   })
 );
 

@@ -14,7 +14,8 @@ export const applicationService = {
     seekerId: string,
     jobId: string,
     coverNote?: string,
-    screeningAnswers?: Record<string, string>
+    screeningAnswers?: Record<string, string>,
+    extras?: { resumeId?: string; resumeName?: string }
   ) {
     const [job, seeker] = await Promise.all([
       JobModel.findOne({ id: jobId }).lean(),
@@ -26,6 +27,8 @@ export const applicationService = {
     const j = job as Record<string, unknown>;
     const s = seeker as Record<string, unknown>;
     const profile = (s.seekerProfile as Record<string, unknown>) || {};
+    const resumes = Array.isArray(s.resumes) ? (s.resumes as { id?: string; name?: string; isDefault?: boolean }[]) : [];
+    const defaultResume = resumes.find((r) => r.isDefault) || resumes[0];
 
     const existing = await ApplicationModel.findOne({ jobId, seekerId }).lean();
     if (existing) {
@@ -44,13 +47,23 @@ export const applicationService = {
       seekerId,
       seekerName: String(s.name),
       seekerPhone: String(s.phone || ''),
-      seekerDistrict: String(profile.district || ''),
+      seekerDistrict: String(profile.district || (s.profile as Record<string, unknown> | undefined)?.currentDistrict || ''),
       seekerSkills: Array.isArray(profile.skills) ? profile.skills : [],
+      resumeId: extras?.resumeId || defaultResume?.id || '',
+      resumeName: extras?.resumeName || defaultResume?.name || 'Primary Resume',
       matchScore: 80,
       status: 'applied',
       coverNote,
       screeningAnswers,
-      timeline: [{ status: 'applied', label: 'Application submitted', at: now }],
+      timeline: [
+        {
+          status: 'applied',
+          label: 'Application submitted',
+          at: now,
+          actorId: seekerId,
+          actorName: String(s.name),
+        },
+      ],
       appliedAt: now,
       updatedAt: now,
     });
@@ -92,7 +105,12 @@ export const applicationService = {
   async updateStatus(
     id: string,
     status: string,
-    extras: { employerNotes?: string; interviewSchedule?: unknown }
+    extras: {
+      employerNotes?: string;
+      interviewSchedule?: unknown;
+      actorId?: string;
+      actorName?: string;
+    }
   ) {
     const now = new Date().toISOString();
     const updated = await ApplicationModel.findOneAndUpdate(
@@ -111,6 +129,8 @@ export const applicationService = {
             status,
             label: `Status updated to ${status}`,
             at: now,
+            ...(extras.actorId ? { actorId: extras.actorId } : {}),
+            ...(extras.actorName ? { actorName: extras.actorName } : {}),
             ...(extras.employerNotes ? { note: extras.employerNotes } : {}),
           },
         },

@@ -22,7 +22,9 @@ const CandidateDocumentSchema = new Schema(
     },
     mimeType: { type: String, required: true },
     sizeKb: { type: Number, required: true },
-    dataBase64: { type: String, required: true, select: false },
+    storageProvider: { type: String, enum: ['mongo', 's3'], default: 'mongo' },
+    storageKey: { type: String },
+    dataBase64: { type: String, select: false },
     expiryDate: { type: String },
     verificationStatus: {
       type: String,

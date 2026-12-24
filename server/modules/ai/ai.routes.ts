@@ -414,15 +414,273 @@ aiRouter.post('/profile-assist', async (req, res) => {
   }
 });
 
-// ATS Compatibility, Skill Gaps & Job-Specific Resume Tailoring (uses ONLY genuine candidate data)
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'will', 'your', 'are', 'you',
+  'our', 'not', 'but', 'can', 'all', 'any', 'use', 'using', 'work', 'role', 'team', 'good',
+  'must', 'should', 'able', 'years', 'year', 'experience', 'required', 'skills', 'knowledge',
+  'job', 'location', 'hyderabad', 'salary', 'apply', 'looking', 'candidate', 'candidates',
+]);
+
+function extractJdKeywords(jdText: string): string[] {
+  const knownTech = [
+    'React', 'TypeScript', 'JavaScript', 'Node.js', 'Express', 'MongoDB', 'SQL', 'Python', 'Java',
+    'HTML', 'CSS', 'Tailwind', 'Git', 'Docker', 'AWS', 'REST API', 'Next.js', 'Redux', 'Figma',
+    'Excel', 'Tally', 'GST', 'Accounting', 'AutoCAD', 'CNC', 'PLC', 'Wiring', 'Maintenance',
+    'QA', 'QC', 'GMP', 'Pharma', 'Nursing', 'Patient Care', 'Sales', 'CRM', 'Customer Support',
+    'Telugu', 'English', 'Hindi', 'Communication', 'Leadership', 'Agile', 'Testing',
+  ];
+  const lower = jdText.toLowerCase();
+  const matchedKnown = knownTech.filter((k) => lower.includes(k.toLowerCase()));
+  const freq = new Map<string, number>();
+  (jdText.match(/[A-Za-z][A-Za-z0-9.+#/-]{2,}/g) || []).forEach((tok) => {
+    const clean = tok.replace(/[.,;:/()]+$/, '');
+    const l = clean.toLowerCase();
+    if (clean.length >= 3 && !STOP_WORDS.has(l)) {
+      freq.set(clean, (freq.get(clean) || 0) + 1);
+    }
+  });
+  const topTokens = Array.from(freq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([w]) => w);
+  return Array.from(new Set([...matchedKnown, ...topTokens])).slice(0, 15);
+}
+
+function runHeuristicAts(
+  resumeData: Record<string, unknown>,
+  jobDescription?: string,
+  jobTitle?: string,
+  mode?: string
+) {
+  const fullName = String(resumeData.fullName || '').trim();
+  const headline = String(resumeData.headline || '').trim();
+  const summary = String(resumeData.summary || '').trim();
+  const phone = String(resumeData.phone || '').trim();
+  const email = String(resumeData.email || '').trim();
+  const skills = Array.isArray(resumeData.skills) ? resumeData.skills.map(String) : [];
+  const experience = Array.isArray(resumeData.experience) ? (resumeData.experience as Record<string, unknown>[]) : [];
+  const education = Array.isArray(resumeData.education) ? (resumeData.education as Record<string, unknown>[]) : [];
+  const projects = Array.isArray(resumeData.projects) ? (resumeData.projects as Record<string, unknown>[]) : [];
+
+  const resumeCorpus = JSON.stringify(resumeData).toLowerCase();
+  const jdKeywords = jobDescription ? extractJdKeywords(jobDescription) : [];
+  const matchedKeywords = jdKeywords.length
+    ? jdKeywords.filter((k) => resumeCorpus.includes(k.toLowerCase()))
+    : skills.slice(0, 8);
+  const missingKeywords = jdKeywords.filter((k) => !resumeCorpus.includes(k.toLowerCase()));
+
+  const keywordScore = jdKeywords.length
+    ? Math.round((matchedKeywords.length / Math.max(1, jdKeywords.length)) * 100)
+    : Math.min(100, skills.length * 12);
+
+  const expText = experience.map((e) => String(e.details || '')).join(' ');
+  const hasMetrics = /\d+%|\d+\+|\₹|\$|hrs|hours|days|users|clients|revenue/i.test(`${summary} ${expText}`);
+  const hasActionVerbs = /\b(built|developed|led|managed|designed|implemented|improved|reduced|increased|operated|maintained|delivered|coordinated)\b/i.test(`${summary} ${expText}`);
+  const impactScore = Math.min(
+    100,
+    (summary.length >= 60 ? 35 : summary.length >= 20 ? 20 : 5) +
+      (hasMetrics ? 35 : 0) +
+      (hasActionVerbs ? 30 : 10)
+  );
+
+  let compPoints = 0;
+  if (fullName) compPoints += 15;
+  if (phone && email) compPoints += 15;
+  if (headline && !headline.toLowerCase().includes('job seeker from')) compPoints += 15;
+  if (summary.length >= 50) compPoints += 15;
+  if (experience.length > 0 || projects.length > 0) compPoints += 20;
+  if (education.length > 0) compPoints += 10;
+  if (skills.length >= 4) compPoints += 10;
+
+  const formattingScore = Math.min(100, 65 + (skills.length >= 3 ? 15 : 0) + (education.length > 0 ? 10 : 0) + (summary.length > 0 ? 10 : 0));
+  const atsScore = Math.round(keywordScore * 0.35 + impactScore * 0.25 + compPoints * 0.25 + formattingScore * 0.15);
+
+  const strengths: string[] = [];
+  const improvements: string[] = [];
+  if (phone && email) strengths.push('Contact details (phone & email) are present for ATS parsing.');
+  if (skills.length >= 5) strengths.push(`Strong skill coverage (${skills.length} skills listed).`);
+  if (hasMetrics) strengths.push('Includes measurable numbers/metrics that stand out to recruiters.');
+  if (experience.length > 0) strengths.push(`${experience.length} work experience entries documented.`);
+
+  if (summary.length < 50) improvements.push('Expand your Professional Summary to 2–3 crisp sentences highlighting role focus & strengths.');
+  if (!hasMetrics) improvements.push('Add measurable impact to your bullets (e.g., "Reduced turnaround by 20%" or "Handled 40+ daily tickets").');
+  if (experience.length === 0 && projects.length === 0) improvements.push('Add work experience, internships, or hands-on projects to strengthen credibility.');
+  if (education.length === 0) improvements.push('Add at least one Education / ITI / Diploma qualification.');
+  if (missingKeywords.length > 0) improvements.push(`Consider adding genuine JD keywords you know: ${missingKeywords.slice(0, 5).join(', ')}.`);
+
+  if (mode === 'tailor') {
+    const prioritizedSkills = [
+      ...skills.filter((s) => matchedKeywords.some((m) => m.toLowerCase() === s.toLowerCase())),
+      ...skills.filter((s) => !matchedKeywords.some((m) => m.toLowerCase() === s.toLowerCase())),
+    ];
+    const targetLabel = jobTitle || 'Target Role';
+    const tailoredHeadline = headline && !headline.toLowerCase().includes('job seeker')
+      ? `${headline} | ${targetLabel}`
+      : `${targetLabel} — ${prioritizedSkills.slice(0, 3).join(' · ') || 'Ready to Contribute'}`;
+    const tailoredSummary =
+      summary.length >= 30
+        ? `${summary.replace(/\.$/, '')}. Aligned for ${targetLabel} with hands-on capability in ${matchedKeywords.slice(0, 4).join(', ') || prioritizedSkills.slice(0, 4).join(', ')}.`
+        : `Motivated ${targetLabel} candidate with practical strengths in ${prioritizedSkills.slice(0, 5).join(', ') || 'execution and teamwork'}. Ready to deliver reliable results from day one.`;
+
+    return {
+      source: 'heuristic',
+      atsScore,
+      categoryScores: {
+        keywords: keywordScore,
+        impact: impactScore,
+        completeness: compPoints,
+        formatting: formattingScore,
+      },
+      headline: tailoredHeadline.slice(0, 100),
+      summary: tailoredSummary,
+      matchedSkills: prioritizedSkills,
+      missingSkills: missingKeywords.slice(0, 8),
+      matchedKeywords,
+      missingKeywords: missingKeywords.slice(0, 8),
+      strengths,
+      improvements,
+    };
+  }
+
+  return {
+    source: 'heuristic',
+    atsScore,
+    categoryScores: {
+      keywords: keywordScore,
+      impact: impactScore,
+      completeness: compPoints,
+      formatting: formattingScore,
+    },
+    strengths,
+    improvements,
+    matchedKeywords,
+    missingKeywords: missingKeywords.slice(0, 8),
+  };
+}
+
+function runHeuristicEnhance(
+  task: string,
+  input: unknown,
+  context: Record<string, unknown>
+): Record<string, unknown> | null {
+  const skills = Array.isArray(context.skills) ? context.skills.map(String) : [];
+  const role = String(context.role || context.headline || 'Professional');
+  if (task === 'headline') {
+    return {
+      source: 'heuristic',
+      text: `${role}${skills.length ? ` | ${skills.slice(0, 3).join(' · ')}` : ''}`.slice(0, 95),
+    };
+  }
+  if (task === 'summary') {
+    const years = Number(context.experienceCount || 0);
+    return {
+      source: 'heuristic',
+      text: `Results-oriented ${role} with ${years > 0 ? 'hands-on industry experience' : 'strong foundational training'} in ${skills.slice(0, 4).join(', ') || 'core operations and teamwork'}. Proven ability to deliver accurate, timely outcomes while collaborating smoothly across teams.`,
+    };
+  }
+  if (task === 'bullets') {
+    const raw = String(input || '').trim();
+    const parts = raw
+      ? raw.split(/[.\n;]+/).map((s) => s.trim()).filter(Boolean)
+      : [`Executed day-to-day ${role} deliverables with high quality and zero defects`];
+    const verbs = ['Delivered', 'Streamlined', 'Collaborated on', 'Maintained'];
+    const bullets = parts.slice(0, 4).map((p, idx) => {
+      const clean = p.replace(/^[•\-*]\s*/, '');
+      const startsWithVerb = /^[A-Z][a-z]+ed\b/.test(clean);
+      return `• ${startsWithVerb ? clean : `${verbs[idx % verbs.length]} ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`}`;
+    });
+    return { source: 'heuristic', text: bullets.join('\n') };
+  }
+  if (task === 'project') {
+    const title = String(context.title || 'Project');
+    const techs = Array.isArray(context.technologies) ? context.technologies.map(String) : [];
+    return {
+      source: 'heuristic',
+      text: `Built ${title}${techs.length ? ` using ${techs.join(', ')}` : ''}, focusing on clean architecture, reliability, and measurable user outcomes.`,
+    };
+  }
+  if (task === 'extract_keywords') {
+    return { source: 'heuristic', skills: extractJdKeywords(String(input || '')) };
+  }
+  return null;
+}
+
+// Inline AI Resume Copilot (headline, summary, impact bullets, project polish, JD skill extraction)
+aiRouter.post('/resume-enhance', async (req, res) => {
+  const { task, input, context } = req.body || {};
+  if (!task) {
+    res.status(400).json({ error: 'Task is required.' });
+    return;
+  }
+
+  const ctx = (context || {}) as Record<string, unknown>;
+  const ai = getGeminiClient();
+  if (!ai) {
+    const fallback = runHeuristicEnhance(String(task), input, ctx);
+    if (!fallback) {
+      res.status(400).json({ error: 'Unsupported resume enhancement task.' });
+      return;
+    }
+    res.json(fallback);
+    return;
+  }
+
+  try {
+    const prompts: Record<string, string> = {
+      headline: `Polish this resume headline to be crisp, recruiter-friendly, and under 95 chars using ONLY genuine facts:\nInput: ${input || ''}\nContext: ${JSON.stringify(ctx)}`,
+      summary: `Write a strong 3-sentence professional resume summary using ONLY the candidate's genuine details (never invent roles or skills):\nDraft: ${input || ''}\nContext: ${JSON.stringify(ctx)}`,
+      bullets: `Rewrite these work responsibilities into 3-4 punchy ATS resume bullet points starting with strong action verbs (each line prefixed with "• "), using ONLY facts provided:\nInput: ${input || ''}\nRole: ${String(ctx.role || '')}`,
+      project: `Polish this resume project description into 2 concise impact-focused sentences using ONLY provided facts:\nInput: ${input || ''}\nContext: ${JSON.stringify(ctx)}`,
+      extract_keywords: `Extract the top 8-12 technical skills, tools, or domain competencies from this Job Description. Return JSON { "skills": string[] }:\n${String(input || '').slice(0, 3000)}`,
+    };
+    const prompt = prompts[String(task)];
+    if (!prompt) {
+      res.status(400).json({ error: 'Unsupported resume enhancement task.' });
+      return;
+    }
+
+    if (task === 'extract_keywords') {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: { skills: { type: 'array', items: { type: 'string' } } },
+            required: ['skills'],
+          },
+        },
+      });
+      const parsed = JSON.parse(interaction.output_text || '{}');
+      res.json({ source: 'gemini', ...parsed });
+      return;
+    }
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      store: false,
+    });
+    res.json({ source: 'gemini', text: (interaction.output_text || '').trim() });
+  } catch {
+    const fallback = runHeuristicEnhance(String(task), input, ctx);
+    if (fallback) {
+      res.json(fallback);
+      return;
+    }
+    res.status(400).json({ error: 'Unsupported resume enhancement task.' });
+  }
+});
+
+// ATS Compatibility, Skill Gaps & Job-Specific Resume Tailoring (Gemini + deterministic heuristic fallback)
 aiRouter.post('/resume-ats', async (req, res) => {
   const { mode, resumeData, candidateProfile, jobDescription, jobTitle } = req.body || {};
   const ai = getGeminiClient();
   if (!ai) {
-    res.status(503).json({
-      error: 'Gemini AI is not configured. Set GEMINI_API_KEY in .env to run ATS & JD optimization.',
-      code: 'AI_NOT_CONFIGURED',
-    });
+    res.json(runHeuristicAts((resumeData || {}) as Record<string, unknown>, jobDescription, jobTitle, mode));
     return;
   }
 
@@ -488,9 +746,65 @@ Return JSON with keys: "atsScore" (number 0-100), "strengths" (array of strings)
     });
     const parsed = JSON.parse(interaction.output_text || '{}');
     res.json({ source: 'gemini', ...parsed });
-  } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'ATS analysis failed',
+  } catch {
+    res.json(runHeuristicAts((resumeData || {}) as Record<string, unknown>, jobDescription, jobTitle, mode));
+  }
+});
+
+// Full Paired Cover Letter Studio (matches Resume & Target JD)
+aiRouter.post('/cover-letter', async (req, res) => {
+  const { resumeData, jobTitle, companyName, jobDescription } = req.body || {};
+  const d = (resumeData || {}) as Record<string, unknown>;
+  const name = String(d.fullName || 'Candidate');
+  const headline = String(d.headline || 'Professional');
+  const skills = Array.isArray(d.skills) ? d.skills.slice(0, 5).map(String).join(', ') : 'core domain skills';
+  const role = String(jobTitle || 'Open Position');
+  const company = String(companyName || 'Hiring Team');
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.json({
+      source: 'heuristic',
+      subject: `Application for ${role} — ${name}`,
+      salutation: `Dear ${company} Hiring Team,`,
+      body: `I am writing to express my strong interest in the ${role} opportunity at ${company}. As a ${headline} with hands-on capability in ${skills}, I am confident in my ability to add immediate value to your team.\n\nIn my recent work, I have focused on delivering reliable, high-quality outcomes while collaborating effectively across cross-functional teams. My background aligns closely with your requirements${jobDescription ? ' outlined in the job description' : ''}, and I am eager to bring this dedication to ${company}.\n\nThank you for considering my application. I would welcome the opportunity to discuss how my skills and experience can contribute to your goals.`,
+      signOff: `Sincerely,\n${name}`,
+    });
+    return;
+  }
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Write a crisp, formal 3-paragraph cover letter for "${role}" at "${company}" using ONLY genuine facts from this resume. Never invent companies or degrees.
+Resume: ${JSON.stringify({ fullName: d.fullName, headline: d.headline, summary: d.summary, skills: d.skills, experience: d.experience }).slice(0, 3000)}
+Job Description: ${String(jobDescription || '').slice(0, 2000)}
+Return JSON with keys: "subject", "salutation", "body", "signOff".`,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            subject: { type: 'string' },
+            salutation: { type: 'string' },
+            body: { type: 'string' },
+            signOff: { type: 'string' },
+          },
+          required: ['subject', 'salutation', 'body', 'signOff'],
+        },
+      },
+    });
+    const parsed = JSON.parse(interaction.output_text || '{}');
+    res.json({ source: 'gemini', ...parsed });
+  } catch {
+    res.json({
+      source: 'heuristic',
+      subject: `Application for ${role} — ${name}`,
+      salutation: `Dear ${company} Hiring Team,`,
+      body: `I am excited to apply for the ${role} position at ${company}. With my background as ${headline} and strengths in ${skills}, I am ready to contribute from day one.\n\nThank you for your time and consideration.`,
+      signOff: `Sincerely,\n${name}`,
     });
   }
 });

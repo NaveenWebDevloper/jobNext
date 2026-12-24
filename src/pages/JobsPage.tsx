@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BellPlus, Compass, Filter, GitCompare, Search, ShieldCheck, X } from 'lucide-react';
 import type { Job, JobType, QualificationLevel, SectorId, WorkMode } from '../types';
 import { ALL_DISTRICTS, SECTORS } from '../data/masters';
-import { alertsService, authService, jobsService } from '../services/api';
+import { useGeolocation } from '../hooks/useGeolocation';
+import { alertsService, applicationsService, authService, jobsService } from '../services/api';
 import { computeJobMatch, formatSalaryInr } from '../utils/domainLogic';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
@@ -13,6 +14,7 @@ import { JobCard } from '../components/cards/DomainCards';
 export function JobsPage() {
   const { lang } = useI18n();
   const { user, showToast, refreshSession } = useApp();
+  const { coords, nearestDistrict, status: geoStatus, requestLocation, clearLocation } = useGeolocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -33,9 +35,11 @@ export function JobsPage() {
   const [fresherFriendly, setFresherFriendly] = useState(searchParams.get('fresher') === '1');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [govtOnly, setGovtOnly] = useState(false);
-  const [sort, setSort] = useState<'newest' | 'salary_desc'>('newest');
+  const [nearMeActive, setNearMeActive] = useState(false);
+  const [radiusKm, setRadiusKm] = useState<number>(50);
+  const [sort, setSort] = useState<'newest' | 'salary_desc' | 'nearest'>('newest');
 
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<(Job & { distanceKm?: number })[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -89,6 +93,9 @@ export function JobsPage() {
         fresherFriendly,
         verifiedOnly,
         govtOnly,
+        lat: nearMeActive && coords ? coords.lat : undefined,
+        lng: nearMeActive && coords ? coords.lng : undefined,
+        radiusKm: nearMeActive && coords ? radiusKm : undefined,
         sort,
         page: targetPage,
         limit: 12,
@@ -115,7 +122,7 @@ export function JobsPage() {
     setPage(1);
     fetchJobs(1, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, district, sector, experience, salaryMin, jobType, workMode, qualification, postedDays, walkInOnly, womenFriendly, wfhOnly, fresherFriendly, verifiedOnly, govtOnly, sort]);
+  }, [q, district, sector, experience, salaryMin, jobType, workMode, qualification, postedDays, walkInOnly, womenFriendly, wfhOnly, fresherFriendly, verifiedOnly, govtOnly, nearMeActive, radiusKm, coords?.lat, coords?.lng, sort]);
 
   const clearAllFilters = () => {
     setQ('');
@@ -169,6 +176,25 @@ export function JobsPage() {
     await authService.updateUser(user.id, { savedJobIds: next });
     await refreshSession();
     showToast(cur.includes(jobId) ? 'Removed from saved' : 'Saved job', 'success');
+  };
+
+  const handleApplyNow = async (job: Job) => {
+    if (!user) {
+      showToast('Please sign in to apply', 'info');
+      navigate('/login');
+      return;
+    }
+    if (user.role !== 'jobseeker' || (job.screeningQuestions && job.screeningQuestions.length > 0)) {
+      navigate(`/jobs/${job.id}`);
+      return;
+    }
+    try {
+      await applicationsService.applyToJob({ jobId: job.id });
+      await refreshSession();
+      showToast(`Applied to ${job.title}!`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not submit application', 'danger');
+    }
   };
 
   const toggleCompare = (jobId: string) => {
@@ -307,16 +333,46 @@ export function JobsPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="outline"
+              variant={nearMeActive ? 'primary' : 'outline'}
               size="sm"
-              onClick={() => {
-                setDistrict('Hyderabad');
-                showToast('Filtered to jobs near Hyderabad', 'info');
+              disabled={geoStatus === 'requesting'}
+              onClick={async () => {
+                if (nearMeActive) {
+                  setNearMeActive(false);
+                  if (sort === 'nearest') setSort('newest');
+                  clearLocation();
+                  return;
+                }
+                const loc = coords || (await requestLocation());
+                if (loc) {
+                  setNearMeActive(true);
+                  setSort('nearest');
+                  showToast('Showing jobs nearest to your GPS location', 'success');
+                } else {
+                  setDistrict('Hyderabad');
+                  showToast('GPS unavailable — filtered to Hyderabad', 'info');
+                }
               }}
             >
               <Compass className="h-3.5 w-3.5" />
-              Near me
+              {geoStatus === 'requesting'
+                ? 'Detecting...'
+                : nearMeActive
+                  ? `Near Me (${nearestDistrict || 'GPS'})`
+                  : 'Near me'}
             </Button>
+            {nearMeActive && coords && (
+              <select
+                value={radiusKm}
+                onChange={(e) => setRadiusKm(Number(e.target.value))}
+                aria-label="Search radius"
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold"
+              >
+                <option value={25}>Within 25 km</option>
+                <option value={50}>Within 50 km</option>
+                <option value={100}>Within 100 km</option>
+              </select>
+            )}
             <Button variant="soft" size="sm" onClick={handleSaveSearchAlert}>
               <BellPlus className="h-3.5 w-3.5" />
               Create Alert
@@ -375,12 +431,13 @@ export function JobsPage() {
               )}
               <select
                 value={sort}
-                onChange={(e) => setSort(e.target.value as 'newest' | 'salary_desc')}
+                onChange={(e) => setSort(e.target.value as 'newest' | 'salary_desc' | 'nearest')}
                 aria-label="Sort jobs"
                 className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text)]"
               >
                 <option value="newest">Newest first</option>
                 <option value="salary_desc">Highest salary</option>
+                {nearMeActive && coords && <option value="nearest">Nearest to me</option>}
               </select>
             </div>
           </div>
@@ -421,8 +478,11 @@ export function JobsPage() {
                     <JobCard
                       job={job}
                       saved={user?.savedJobIds?.includes(job.id)}
+                      applied={Boolean((user as unknown as { seekerProfile?: { appliedJobIds?: string[] } } | null)?.seekerProfile?.appliedJobIds?.includes(job.id))}
                       onToggleSave={handleToggleSave}
+                      onApplyNow={handleApplyNow}
                       matchScore={user?.role === 'jobseeker' ? computeJobMatch(job, user.profile).score : undefined}
+                      distanceKm={job.distanceKm}
                     />
                     <div className="flex justify-end px-1">
                       <button

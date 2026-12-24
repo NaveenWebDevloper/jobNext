@@ -5,12 +5,22 @@ import type { AdminSubRole, UserRole } from '../../../src/types';
 import { env } from '../../core/env';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
-import { sendPasswordResetEmail } from '../../core/mailer';
-import { signAccessToken, type AuthTokenPayload } from '../../core/middleware/auth';
+import {
+  sendNotificationEmail,
+  sendPasswordResetEmail,
+  sendSmsNotification,
+} from '../../core/mailer';
+import {
+  signAccessToken,
+  signRefreshToken,
+  verifyRefreshToken,
+  type AuthTokenPayload,
+} from '../../core/middleware/auth';
 import { auditService } from '../audit/audit.service';
 import { CompanyModel } from '../companies/company.model';
 import { UserModel } from '../users/user.model';
 import { PasswordResetTokenModel } from './passwordReset.model';
+import { OtpCodeModel, RefreshTokenModel } from './refreshToken.model';
 
 const googleClient = new OAuth2Client();
 
@@ -84,6 +94,33 @@ async function createCompanyForEmployer(userId: string, name: string, email: str
     teamMembers: [{ userId, name, email, role: 'owner' }],
   });
   return companyId;
+}
+
+async function issueTokensForUser(
+  u: Record<string, unknown>,
+  meta?: { device?: string; ip?: string; impersonatedBy?: string }
+) {
+  const payload: AuthTokenPayload = {
+    userId: String(u.id),
+    role: u.role as UserRole,
+    adminSubRole: u.adminSubRole as AdminSubRole | undefined,
+    email: String(u.email || ''),
+    ...(meta?.impersonatedBy ? { impersonatedBy: meta.impersonatedBy } : {}),
+  };
+  const token = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
+  const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
+
+  await RefreshTokenModel.create({
+    id: `rt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    userId: String(u.id),
+    tokenHash,
+    device: meta?.device || 'Web Browser',
+    ip: meta?.ip || '',
+    expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+  });
+
+  return { token, refreshToken };
 }
 
 export const authService = {
@@ -181,11 +218,7 @@ export const authService = {
     });
 
     const u = stripInternal(created.toObject() as Record<string, unknown>);
-    const token = signAccessToken({
-      userId: String(u.id),
-      role: u.role as UserRole,
-      email: String(u.email),
-    });
+    const { token, refreshToken } = await issueTokensForUser(u);
 
     eventBus.emitAudit({
       actorId: String(u.id),
@@ -197,7 +230,7 @@ export const authService = {
       target: email,
     });
 
-    return { user: u, token };
+    return { user: u, token, refreshToken };
   },
 
   async loginWithPassword(identifier: string, password: string) {
@@ -264,14 +297,9 @@ export const authService = {
     );
 
     const clean = stripInternal(u);
-    const token = signAccessToken({
-      userId: String(clean.id),
-      role: clean.role as UserRole,
-      adminSubRole: clean.adminSubRole as AdminSubRole | undefined,
-      email: String(clean.email || ''),
-    });
+    const { token, refreshToken } = await issueTokensForUser(clean);
 
-    return { user: clean, token };
+    return { user: clean, token, refreshToken };
   },
 
   /**
@@ -404,14 +432,9 @@ export const authService = {
     }
 
     const clean = stripInternal(user as Record<string, unknown>);
-    const token = signAccessToken({
-      userId: String(clean.id),
-      role: clean.role as UserRole,
-      adminSubRole: clean.adminSubRole as AdminSubRole | undefined,
-      email: String(clean.email || ''),
-    });
+    const { token, refreshToken } = await issueTokensForUser(clean);
 
-    return { user: clean, token };
+    return { user: clean, token, refreshToken };
   },
 
   async forgotPassword(emailInput: string) {
@@ -522,14 +545,46 @@ export const authService = {
       throw new AppError(`Account blocked: ${u.blockedReason || 'Contact support.'}`, 403, 'USER_BLOCKED');
     }
 
-    const token = signAccessToken({
-      userId: String(u.id),
-      role: u.role as UserRole,
-      adminSubRole: u.adminSubRole as AdminSubRole | undefined,
-      email: String(u.email || ''),
+    const { token, refreshToken } = await issueTokensForUser(u);
+
+    return { user: u, token, refreshToken };
+  },
+
+  async sendOtp(targetInput: string, purpose: 'login' | 'email_verify' | 'mfa' | 'phone_verify' = 'login') {
+    const target = targetInput.trim().toLowerCase().replace(/\s+/g, '');
+    const settings = await auditService.getSettings();
+    const otpMode = (settings.otpMode as string) || 'mock';
+    const rawCode =
+      otpMode === 'mock'
+        ? '123456'
+        : String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+
+    await OtpCodeModel.deleteMany({ target, purpose });
+    await OtpCodeModel.create({
+      id: `otp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      target,
+      purpose,
+      codeHash,
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     });
 
-    return { user: u, token };
+    if (target.includes('@')) {
+      await sendNotificationEmail(
+        target,
+        'Your JobzNext Verification Code',
+        'Verification Code',
+        `<p>Your one-time verification code is <strong style="font-size:20px;letter-spacing:2px;">${rawCode}</strong>. It expires in 5 minutes.</p>`
+      );
+    } else {
+      await sendSmsNotification(target, `Your JobzNext OTP is ${rawCode}. Valid for 5 minutes.`);
+    }
+
+    return {
+      ok: true,
+      mode: otpMode,
+      ...(env.NODE_ENV !== 'production' ? { devOtp: rawCode } : {}),
+    };
   },
 
   async loginWithOtp(
@@ -540,11 +595,33 @@ export const authService = {
   ) {
     const settings = await auditService.getSettings();
     const otpMode = (settings.otpMode as string) || 'mock';
-    if (otpMode === 'mock' && otp !== '123456') {
-      throw new AppError('Invalid OTP. Use demo code 123456.', 400, 'INVALID_OTP');
+    const normalizedPhone = phone.replace(/\s+/g, '');
+
+    if (otpMode === 'mock' && otp === '123456') {
+      // allowed in mock demo mode
+    } else {
+      const codeHash = crypto.createHash('sha256').update(otp.trim()).digest('hex');
+      const otpDoc = await OtpCodeModel.findOne({
+        target: normalizedPhone.toLowerCase(),
+        purpose: 'login',
+        usedAt: null,
+        expiresAt: { $gt: new Date() },
+      });
+      if (!otpDoc || otpDoc.codeHash !== codeHash) {
+        if (otpDoc) {
+          otpDoc.attempts = (otpDoc.attempts || 0) + 1;
+          await otpDoc.save();
+        }
+        throw new AppError(
+          otpMode === 'mock' ? 'Invalid OTP. Use demo code 123456.' : 'Invalid or expired OTP.',
+          400,
+          'INVALID_OTP'
+        );
+      }
+      otpDoc.usedAt = new Date();
+      await otpDoc.save();
     }
 
-    const normalizedPhone = phone.replace(/\s+/g, '');
     let user = await UserModel.findOne({
       $or: [{ phone: normalizedPhone }, { phone }],
     }).lean();
@@ -588,14 +665,104 @@ export const authService = {
       throw new AppError(`Account blocked: ${u.blockedReason || 'Contact support.'}`, 403, 'USER_BLOCKED');
     }
 
-    const token = signAccessToken({
-      userId: String(u.id),
-      role: u.role as UserRole,
-      adminSubRole: u.adminSubRole as AdminSubRole | undefined,
-      email: String(u.email || ''),
+    const { token, refreshToken } = await issueTokensForUser(u);
+
+    return { user: u, token, refreshToken };
+  },
+
+  async refreshAccessToken(rawRefreshToken: string, meta?: { device?: string; ip?: string }) {
+    let payload: AuthTokenPayload;
+    try {
+      payload = verifyRefreshToken(rawRefreshToken);
+    } catch {
+      throw new AppError('Invalid or expired refresh token', 401, 'INVALID_REFRESH_TOKEN');
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(rawRefreshToken).digest('hex');
+    const existing = await RefreshTokenModel.findOne({ tokenHash });
+    if (!existing) {
+      throw new AppError('Refresh token not recognized', 401, 'REFRESH_TOKEN_NOT_FOUND');
+    }
+
+    // Reuse detection: if already revoked, revoke all active refresh tokens for this user
+    if (existing.revokedAt) {
+      await RefreshTokenModel.updateMany(
+        { userId: existing.userId, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      );
+      throw new AppError('Refresh token reuse detected. Please log in again.', 401, 'REFRESH_TOKEN_REVOKED');
+    }
+
+    if (new Date(existing.expiresAt) <= new Date()) {
+      throw new AppError('Refresh token has expired', 401, 'REFRESH_TOKEN_EXPIRED');
+    }
+
+    const user = await UserModel.findOne({ id: payload.userId }).lean();
+    if (!user) throw new AppError('User not found', 401, 'USER_NOT_FOUND');
+    const u = stripInternal(user as Record<string, unknown>);
+    if (u.blocked) throw new AppError('Account is blocked', 403, 'USER_BLOCKED');
+
+    const newTokens = await issueTokensForUser(u, {
+      device: meta?.device,
+      ip: meta?.ip,
+      impersonatedBy: payload.impersonatedBy,
     });
 
-    return { user: u, token };
+    existing.revokedAt = new Date();
+    await existing.save();
+
+    return { user: u, ...newTokens };
+  },
+
+  async revokeRefreshToken(rawRefreshToken?: string) {
+    if (!rawRefreshToken) return;
+    const tokenHash = crypto.createHash('sha256').update(rawRefreshToken).digest('hex');
+    await RefreshTokenModel.updateOne(
+      { tokenHash, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
+  },
+
+  async logoutAllSessions(userId: string) {
+    await Promise.all([
+      RefreshTokenModel.updateMany(
+        { userId, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      ),
+      UserModel.updateOne({ id: userId }, { $set: { sessions: [] } }),
+    ]);
+    return { ok: true };
+  },
+
+  async toggleMfa(userId: string, enabled: boolean) {
+    const updated = await UserModel.findOneAndUpdate(
+      { id: userId },
+      { $set: { twoFactorEnabled: enabled } },
+      { new: true }
+    ).lean();
+    if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+    return stripInternal(updated as Record<string, unknown>);
+  },
+
+  async verifyEmailWithOtp(userId: string, email: string, code: string) {
+    const codeHash = crypto.createHash('sha256').update(code.trim()).digest('hex');
+    const otpDoc = await OtpCodeModel.findOne({
+      target: email.trim().toLowerCase(),
+      purpose: 'email_verify',
+      usedAt: null,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!otpDoc || otpDoc.codeHash !== codeHash) {
+      throw new AppError('Invalid or expired verification code.', 400, 'INVALID_OTP');
+    }
+    otpDoc.usedAt = new Date();
+    await otpDoc.save();
+    const updated = await UserModel.findOneAndUpdate(
+      { id: userId },
+      { $set: { emailVerified: true, verified: true } },
+      { new: true }
+    ).lean();
+    return updated ? stripInternal(updated as Record<string, unknown>) : { ok: true };
   },
 
   async adminLogin(email: string, password: string) {
@@ -617,12 +784,7 @@ export const authService = {
     }
 
     const clean = stripInternal(u);
-    const token = signAccessToken({
-      userId: String(clean.id),
-      role: 'admin',
-      adminSubRole: clean.adminSubRole as AdminSubRole | undefined,
-      email: String(clean.email),
-    });
+    const { token, refreshToken } = await issueTokensForUser(clean);
 
     eventBus.emitAudit({
       actorId: String(clean.id),
@@ -634,7 +796,7 @@ export const authService = {
       target: String(clean.email),
     });
 
-    return { user: clean, token };
+    return { user: clean, token, refreshToken };
   },
 
   async impersonate(adminAuth: AuthTokenPayload, targetUserId: string) {
@@ -642,11 +804,7 @@ export const authService = {
     if (!target) throw new AppError('Target user not found', 404, 'USER_NOT_FOUND');
     const u = stripInternal(target as Record<string, unknown>);
 
-    const token = signAccessToken({
-      userId: String(u.id),
-      role: u.role as UserRole,
-      adminSubRole: u.adminSubRole as AdminSubRole | undefined,
-      email: String(u.email || ''),
+    const { token, refreshToken } = await issueTokensForUser(u, {
       impersonatedBy: adminAuth.userId,
     });
 
@@ -660,7 +818,7 @@ export const authService = {
       target: `${u.name} (${u.role})`,
     });
 
-    return { user: u, token };
+    return { user: u, token, refreshToken };
   },
 
   async exitImpersonation(adminUserId: string) {
@@ -668,13 +826,8 @@ export const authService = {
     if (!admin) throw new AppError('Original admin account not found', 404, 'ADMIN_NOT_FOUND');
     const u = stripInternal(admin as Record<string, unknown>);
 
-    const token = signAccessToken({
-      userId: String(u.id),
-      role: 'admin',
-      adminSubRole: u.adminSubRole as AdminSubRole | undefined,
-      email: String(u.email || ''),
-    });
+    const { token, refreshToken } = await issueTokensForUser(u);
 
-    return { user: u, token };
+    return { user: u, token, refreshToken };
   },
 };

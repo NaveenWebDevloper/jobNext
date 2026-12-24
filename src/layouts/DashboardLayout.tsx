@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   Bell,
   Bookmark,
   Briefcase,
@@ -34,10 +35,11 @@ export function SeekerDashboardLayout() {
   const links = [
     { to: '/dashboard', label: 'Home', icon: Home, end: true },
     { to: '/dashboard/applications', label: 'My Applications', icon: Briefcase },
+    { to: '/dashboard/interviews', label: 'Interviews', icon: Calendar },
     { to: '/dashboard/saved', label: 'Saved Jobs', icon: Bookmark },
     { to: '/dashboard/alerts', label: 'Job Alerts', icon: Bell },
     { to: '/dashboard/profile', label: 'Profile & Resume', icon: FileText },
-    { to: '/dashboard/messages', label: 'Notifications & Messages', icon: MessageSquare },
+    { to: '/dashboard/messages', label: 'Messages', icon: MessageSquare },
     { to: '/dashboard/settings', label: 'Settings', icon: Settings },
   ];
 
@@ -139,7 +141,9 @@ export function EmployerLayout() {
     { to: '/employer/candidates', label: 'Candidates', icon: UserCheck },
     { to: '/employer/find-candidates', label: 'Find Candidates', icon: Search },
     { to: '/employer/interviews', label: 'Interviews & Drives', icon: Calendar },
+    { to: '/employer/messages', label: 'Messages', icon: MessageSquare },
     { to: '/employer/billing', label: 'Plans & Billing', icon: CreditCard },
+    { to: '/employer/reports', label: 'Reports & Analytics', icon: BarChart3 },
     { to: '/employer/company', label: 'Company & Team', icon: Building2 },
   ];
 

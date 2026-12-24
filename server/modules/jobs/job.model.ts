@@ -4,10 +4,15 @@ import { baseSchemaOptions } from '../../core/schemaOptions';
 const JobSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
+    slug: { type: String, unique: true, sparse: true, index: true },
+    idempotencyKey: { type: String, unique: true, sparse: true, index: true },
     title: { type: String, required: true, index: true },
     companyId: { type: String, required: true, index: true },
     companyName: { type: String, required: true },
     companyVerified: { type: Boolean, default: false, index: true },
+    companyLogoUrl: { type: String },
+    companyLogoInitials: { type: String },
+    companyLogoColor: { type: String },
     sector: { type: String, required: true, index: true },
     state: { type: String, enum: ['AP', 'TS'], required: true, index: true },
     district: { type: String, required: true, index: true },
@@ -41,6 +46,11 @@ const JobSchema = new Schema(
     spamSignals: { type: [String], default: [] },
     postedAt: { type: String, default: () => new Date().toISOString(), index: true },
     expiresAt: { type: String },
+    geoLocation: {
+      type: { type: String, enum: ['Point'], default: 'Point' },
+      coordinates: { type: [Number], default: undefined }, // [lng, lat]
+    },
+    embedding: { type: [Number], select: false },
     viewsCount: { type: Number, default: 0 },
     applicationsCount: { type: Number, default: 0 },
     screeningQuestions: { type: [Schema.Types.Mixed], default: [] },
@@ -50,6 +60,10 @@ const JobSchema = new Schema(
 );
 
 JobSchema.index({ title: 'text', companyName: 'text', description: 'text', skills: 'text' });
+JobSchema.index({ status: 1, expiresAt: 1, postedAt: -1 });
+JobSchema.index({ district: 1, sector: 1, status: 1 });
+JobSchema.index({ companyId: 1, status: 1, postedAt: -1 });
+JobSchema.index({ geoLocation: '2dsphere' });
 
 export const JobModel = mongoose.models.Job || mongoose.model('Job', JobSchema);
 

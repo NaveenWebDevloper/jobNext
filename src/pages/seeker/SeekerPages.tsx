@@ -1,29 +1,38 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
   Bell,
   Briefcase,
+  Calendar,
   CheckCircle2,
+  Compass,
   Download,
+  ExternalLink,
+  Flag,
   Flame,
   Laptop,
+  MapPin,
   MessageSquare,
   Plus,
+  Search,
   Send,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import type { Application, Job, JobAlert, MessageThread, SectorId } from '../../types';
 import { ALL_DISTRICTS, SECTORS } from '../../data/masters';
+import { useGeolocation } from '../../hooks/useGeolocation';
 import {
   alertsService,
   applicationsService,
   authService,
+  interviewsService,
   jobsService,
   notificationsService,
+  type InterviewRecord,
 } from '../../services/api';
-import { computeJobMatch, computeProfileCompleteness } from '../../utils/domainLogic';
+import { computeJobMatch, computeProfileCompleteness, getCompanyAvatarMeta } from '../../utils/domainLogic';
 import { useI18n } from '../../i18n';
 import { useApp } from '../../store/AppContext';
 import {
@@ -43,8 +52,9 @@ import { JobCard, StatCard } from '../../components/cards/DomainCards';
 
 export function SeekerHomePage() {
   const { user, refreshSession, showToast } = useApp();
+  const { coords, nearestDistrict, status: geoStatus, requestLocation, clearLocation } = useGeolocation();
   const [apps, setApps] = useState<Application[]>([]);
-  const [recJobs, setRecJobs] = useState<Job[]>([]);
+  const [recJobs, setRecJobs] = useState<(Job & { matchScore?: number; distanceKm?: number; matchReasons?: string[] })[]>([]);
   const [loading, setLoading] = useState(true);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [obStep, setObStep] = useState(1);
@@ -60,13 +70,17 @@ export function SeekerHomePage() {
     }
     Promise.all([
       applicationsService.getSeekerApplications(user.id),
-      jobsService.searchJobs({ district: user.profile?.preferredDistricts?.[0], limit: 4 }),
+      jobsService.getRecommendedJobs({
+        lat: coords?.lat,
+        lng: coords?.lng,
+        limit: 6,
+      }),
     ]).then(([a, j]) => {
       setApps(a);
       setRecJobs(j.items);
       setLoading(false);
     });
-  }, [user]);
+  }, [user, coords?.lat, coords?.lng]);
 
   const completeness = computeProfileCompleteness(user);
 
@@ -132,18 +146,46 @@ export function SeekerHomePage() {
       </Card>
 
       <div>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[var(--text)]">Recommended Jobs Near You</h2>
-          <Link to="/jobs" className="text-xs font-semibold text-[var(--primary)] hover:underline">
-            Explore all →
-          </Link>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold text-[var(--text)]">Recommended Jobs For You</h2>
+            <p className="text-xs text-[var(--muted)]">
+              Ranked using your skills, resume, preferences{coords && nearestDistrict ? `, and GPS (${nearestDistrict})` : ''}.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {coords ? (
+              <Button size="sm" variant="soft" onClick={clearLocation}>
+                <MapPin className="h-3.5 w-3.5" /> GPS: {nearestDistrict || 'Active'} (Clear)
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={geoStatus === 'requesting'}
+                onClick={async () => {
+                  const loc = await requestLocation();
+                  if (loc) showToast('Location enabled! Refreshing nearby recommendations.', 'success');
+                  else showToast('Location permission denied. Using profile district instead.', 'info');
+                }}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                {geoStatus === 'requesting' ? 'Detecting...' : 'Enable Location for Nearby Jobs'}
+              </Button>
+            )}
+            <Link to="/jobs" className="text-xs font-semibold text-[var(--primary)] hover:underline">
+              Explore all →
+            </Link>
+          </div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {recJobs.map((j) => (
             <JobCard
               key={j.id}
               job={j}
-              matchScore={computeJobMatch(j, user?.profile).score}
+              matchScore={j.matchScore ?? computeJobMatch(j, user?.profile).score}
+              distanceKm={j.distanceKm}
+              matchReasons={j.matchReasons}
             />
           ))}
         </div>
@@ -485,10 +527,13 @@ export function SeekerAlertsPage() {
 }
 
 export function SeekerMessagesPage() {
-  const { user, notifications, refreshNotifications, showToast } = useApp();
+  const { user, showToast } = useApp();
   const [threads, setThreads] = useState<MessageThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>('');
+  const [filterQ, setFilterQ] = useState('');
   const [msgText, setMsgText] = useState('');
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const loadThreads = async () => {
     if (!user) return;
@@ -498,101 +543,295 @@ export function SeekerMessagesPage() {
   };
 
   useEffect(() => {
-    document.title = 'Notifications & Messages — JobzNext';
-    loadThreads();
+    document.title = 'Messages — JobzNext';
+    void loadThreads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  const activeThread = threads.find((t) => t.id === activeThreadId);
+  useEffect(() => {
+    const onRealtimeMessage = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ threadId: string; message: MessageThread['messages'][number] }>).detail;
+      if (!detail?.threadId || !detail?.message) {
+        void loadThreads();
+        return;
+      }
+      setThreads((prev) => {
+        if (!prev.some((t) => t.id === detail.threadId)) {
+          void loadThreads();
+          return prev;
+        }
+        return prev.map((t) => {
+          if (t.id !== detail.threadId) return t;
+          if (t.messages.some((m) => m.id === detail.message.id)) return t;
+          return { ...t, messages: [...t.messages, detail.message], lastMessageAt: detail.message.sentAt };
+        });
+      });
+    };
+    window.addEventListener('jobznext:message', onRealtimeMessage);
+    const interval = setInterval(() => void loadThreads(), 8000);
+    return () => {
+      window.removeEventListener('jobznext:message', onRealtimeMessage);
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const activeThread = threads.find((t) => t.id === activeThreadId) || null;
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeThread?.messages.length, activeThreadId]);
+
+  const sendMessageText = async (text: string) => {
+    if (!user || !activeThread || !text.trim() || sending) return;
+    setSending(true);
+    try {
+      const updated = await notificationsService.sendMessage(activeThread.id, user.id, 'jobseeker', text.trim());
+      setMsgText('');
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === updated.id
+            ? { ...t, messages: updated.messages, lastMessageAt: updated.lastMessageAt }
+            : t
+        )
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to send message', 'danger');
+    } finally {
+      setSending(false);
+    }
+  };
 
   const sendMsg = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !activeThread || !msgText.trim()) return;
-    await notificationsService.sendMessage(activeThread.id, user.id, 'jobseeker', msgText.trim());
-    setMsgText('');
-    showToast('Message sent', 'success');
-    loadThreads();
+    await sendMessageText(msgText);
   };
 
+  const visibleThreads = filterQ.trim()
+    ? threads.filter((t) =>
+        `${t.companyName} ${t.jobTitle}`.toLowerCase().includes(filterQ.trim().toLowerCase())
+      )
+    : threads;
+
+  const quickReplies = [
+    'Yes, I am interested in this role!',
+    'I am available for an interview.',
+    'Could you share shift & salary details?',
+  ];
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-extrabold text-[var(--text)]">Notifications & Messages</h1>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={async () => {
-            if (!user) return;
-            await notificationsService.markAllRead(user.id);
-            await refreshNotifications();
-            showToast('All notifications marked read', 'success');
-          }}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" /> Mark all read
-        </Button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-extrabold text-[var(--text)] flex items-center gap-2">
+            <MessageSquare className="h-5 w-5 text-[var(--primary)]" /> Recruiter Messages
+          </h1>
+          <p className="text-xs text-[var(--muted)]">
+            Realtime, zero-fee protected conversations with verified employers
+          </p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <Card className="p-4 lg:col-span-5 space-y-2">
-          <h2 className="text-sm font-bold mb-2">Recent Alerts & Updates</h2>
-          {notifications.length === 0 ? (
-            <p className="text-xs text-[var(--muted)] py-4">No notifications yet.</p>
-          ) : (
-            notifications.map((n) => (
-              <div key={n.id} className={`rounded-xl border border-[var(--border)] p-3 text-xs ${n.read ? 'opacity-75' : 'bg-[var(--primary-soft)]/40'}`}>
-                <p className="font-bold text-[var(--text)]">{n.title}</p>
-                <p className="mt-0.5 text-[var(--muted)]">{n.body}</p>
-              </div>
-            ))
-          )}
-        </Card>
-
-        <Card className="p-4 lg:col-span-7 flex flex-col justify-between min-h-[340px]">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3 mb-3">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-[var(--primary)]" />
-                <span className="text-sm font-bold">
-                  {activeThread ? `${activeThread.companyName} · ${activeThread.jobTitle}` : 'Recruiter Messages'}
-                </span>
-              </div>
-              <span className="text-[11px] text-[var(--muted)]">Phone numbers masked for safety</span>
-            </div>
-            {!activeThread ? (
-              <p className="py-12 text-center text-xs text-[var(--muted)]">
-                Employers can message you once you apply or get shortlisted.
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:h-[calc(100vh-11.5rem)] lg:min-h-[520px]">
+        {/* Left Sidebar: Chats List */}
+        <Card className="p-3 lg:col-span-4 flex flex-col gap-3 lg:h-full overflow-hidden">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+              Conversations ({threads.length})
+            </h2>
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+            <input
+              type="text"
+              value={filterQ}
+              onChange={(e) => setFilterQ(e.target.value)}
+              placeholder="Search company or job..."
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-xs focus:border-[var(--primary)] focus:outline-none"
+            />
+          </div>
+          <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
+            {visibleThreads.length === 0 ? (
+              <p className="py-10 text-center text-xs text-[var(--muted)]">
+                No conversations yet. Employers can message you once you apply or get shortlisted.
               </p>
             ) : (
-              <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                {activeThread.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-xs ${
-                      m.senderRole === 'jobseeker'
-                        ? 'ml-auto bg-[var(--primary)] text-white'
-                        : 'bg-[var(--surface-muted)] text-[var(--text)]'
+              visibleThreads.map((t) => {
+                const last = t.messages[t.messages.length - 1];
+                const isActive = t.id === activeThreadId;
+                const meta = getCompanyAvatarMeta(t.companyName || 'CO');
+                const ext = t as MessageThread & {
+                  companyLogoUrl?: string;
+                  companyLogoInitials?: string;
+                  companyLogoColor?: string;
+                };
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveThreadId(t.id)}
+                    className={`w-full rounded-xl border p-3 text-left text-xs transition-all cursor-pointer ${
+                      isActive
+                        ? 'border-[var(--primary)] bg-[var(--primary-soft)]/50 shadow-xs'
+                        : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'
                     }`}
                   >
-                    <p>{m.text}</p>
-                  </div>
-                ))}
-              </div>
+                    <div className="flex items-start gap-2.5">
+                      <Avatar
+                        initials={ext.companyLogoInitials || meta.initials}
+                        color={ext.companyLogoColor || meta.color}
+                        size="sm"
+                        src={ext.companyLogoUrl}
+                        alt={t.companyName}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="font-bold text-[var(--text)] truncate">{t.companyName}</p>
+                          {t.lastMessageAt && (
+                            <span className="shrink-0 text-[10px] text-[var(--muted)]">
+                              {new Date(t.lastMessageAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-semibold text-[var(--primary)] truncate">{t.jobTitle}</p>
+                        {last && (
+                          <p className="mt-1 truncate text-[11px] text-[var(--muted)]">{last.text}</p>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
-          {activeThread && (
-            <form onSubmit={sendMsg} className="mt-4 flex gap-2 border-t border-[var(--border)] pt-3">
-              <input
-                type="text"
-                value={msgText}
-                onChange={(e) => setMsgText(e.target.value)}
-                placeholder="Reply to recruiter..."
-                className="flex-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-xs"
-              />
-              <Button type="submit" size="sm">
-                <Send className="h-3.5 w-3.5" /> Send
-              </Button>
-            </form>
-          )}
+        </Card>
+
+        {/* Right Panel: Interactive Chat Window */}
+        <Card className="p-4 lg:col-span-8 flex flex-col justify-between min-h-[520px] lg:h-full overflow-hidden">
+          {!activeThread ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center text-xs text-[var(--muted)]">
+              <MessageSquare className="h-8 w-8 text-[var(--muted)]/50" />
+              <p className="font-semibold text-[var(--text)]">Select a conversation</p>
+              <p>Employers can message you once you apply or get shortlisted.</p>
+            </div>
+          ) : (() => {
+            const activeMeta = getCompanyAvatarMeta(activeThread.companyName || 'CO');
+            const extActive = activeThread as MessageThread & {
+              jobId?: string;
+              companyLogoUrl?: string;
+              companyLogoInitials?: string;
+              companyLogoColor?: string;
+            };
+            const threadJobId = extActive.jobId;
+            return (
+              <>
+                <div className="flex flex-col flex-1 min-h-0">
+                  {/* Chat Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3 mb-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar
+                        initials={extActive.companyLogoInitials || activeMeta.initials}
+                        color={extActive.companyLogoColor || activeMeta.color}
+                        size="md"
+                        src={extActive.companyLogoUrl}
+                        alt={activeThread.companyName}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[var(--text)] truncate">{activeThread.companyName}</p>
+                        <p className="text-xs text-[var(--muted)] truncate">{activeThread.jobTitle}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {threadJobId && (
+                        <Link to={`/jobs/${threadJobId}`}>
+                          <Button size="sm" variant="outline">
+                            View Job <ExternalLink className="h-3 w-3" />
+                          </Button>
+                        </Link>
+                      )}
+                      <Link to="/report">
+                        <Button size="sm" variant="ghost" title="Report suspicious fee demand">
+                          <Flag className="h-3.5 w-3.5 text-[var(--danger)]" /> Report
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Safety Banner */}
+                  <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      Zero-Fee Safety: Never pay any registration, training, or deposit fee.
+                    </span>
+                    <span className="hidden sm:inline text-[10px] opacity-75">Phone numbers masked</span>
+                  </div>
+
+                  {/* Messages Feed */}
+                  <div className="flex flex-col flex-1 min-h-0 gap-2.5 overflow-y-auto pr-1 py-1">
+                    {activeThread.messages.length === 0 ? (
+                      <p className="py-10 text-center text-xs text-[var(--muted)]">
+                        No messages yet in this conversation.
+                      </p>
+                    ) : (
+                      activeThread.messages.map((m) => {
+                        const isMe = m.senderRole === 'jobseeker';
+                        return (
+                          <div
+                            key={m.id}
+                            className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
+                          >
+                            <div
+                              className={`w-fit max-w-[75%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-xs ${
+                                isMe
+                                  ? 'rounded-br-sm bg-[var(--primary)] text-white'
+                                  : 'rounded-bl-sm bg-[var(--surface-muted)] text-[var(--text)] border border-[var(--border)]'
+                              }`}
+                            >
+                              <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                            </div>
+                            <span className="mt-1 px-1 text-[10px] text-[var(--muted)]">
+                              {isMe ? 'You' : activeThread.companyName} ·{' '}
+                              {new Date(m.sentAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                    <div ref={bottomRef} />
+                  </div>
+                </div>
+
+                {/* Quick Replies & Composer */}
+                <div className="mt-3 space-y-2.5 border-t border-[var(--border)] pt-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickReplies.map((qr) => (
+                      <button
+                        key={qr}
+                        type="button"
+                        disabled={sending}
+                        onClick={() => void sendMessageText(qr)}
+                        className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition-colors cursor-pointer"
+                      >
+                        {qr}
+                      </button>
+                    ))}
+                  </div>
+                  <form onSubmit={sendMsg} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={msgText}
+                      onChange={(e) => setMsgText(e.target.value)}
+                      placeholder={`Reply to ${activeThread.companyName}...`}
+                      className="flex-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-xs focus:border-[var(--primary)] focus:outline-none"
+                    />
+                    <Button type="submit" size="sm" disabled={sending || !msgText.trim()}>
+                      <Send className="h-3.5 w-3.5" /> {sending ? 'Sending...' : 'Send'}
+                    </Button>
+                  </form>
+                </div>
+              </>
+            );
+          })()}
         </Card>
       </div>
     </div>
@@ -691,6 +930,87 @@ export function SeekerSettingsPage() {
           </Button>
         </div>
       </Card>
+    </div>
+  );
+}
+
+export function SeekerInterviewsPage() {
+  const { showToast } = useApp();
+  const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      setInterviews(await interviewsService.list());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    document.title = 'Interview Invitations — JobzNext';
+    void load();
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-extrabold text-[var(--text)]">Interview Invitations ({interviews.length})</h1>
+      {loading ? (
+        <Skeleton className="h-44" />
+      ) : interviews.length === 0 ? (
+        <EmptyState
+          title="No interviews scheduled yet"
+          description="When employers shortlist and schedule an interview with you, invitations appear here."
+          actionLabel="Browse Jobs"
+          onAction={() => (window.location.href = '/jobs')}
+        />
+      ) : (
+        <div className="space-y-3">
+          {interviews.map((iv) => (
+            <Card key={iv.id} className="p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-base font-bold text-[var(--text)]">{iv.jobTitle}</p>
+                <p className="text-xs text-[var(--muted)]">
+                  {iv.companyName} · {iv.scheduledAt.replace('T', ' ').slice(0, 16)} · {iv.mode.toUpperCase()}
+                </p>
+                <p className="mt-1 text-xs font-medium text-[var(--primary)]">{iv.locationOrLink}</p>
+                {iv.notes && <p className="mt-1 text-xs text-[var(--muted)]">Note: {iv.notes}</p>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={iv.status === 'confirmed' ? 'success' : iv.status === 'cancelled' ? 'danger' : 'primary'}>
+                  {iv.status}
+                </Badge>
+                {iv.status === 'scheduled' && (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={async () => {
+                        await interviewsService.update(iv.id, { status: 'confirmed' });
+                        showToast('Interview attendance confirmed!', 'success');
+                        void load();
+                      }}
+                    >
+                      Confirm
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        await interviewsService.update(iv.id, { status: 'reschedule_requested' });
+                        showToast('Reschedule request sent to recruiter.', 'info');
+                        void load();
+                      }}
+                    >
+                      Request Reschedule
+                    </Button>
+                  </>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

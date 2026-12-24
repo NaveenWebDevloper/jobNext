@@ -26,7 +26,7 @@ const CATEGORIES: { value: CandidateDocumentItem['category']; label: string }[] 
 ];
 
 export function DocumentVaultTab() {
-  const { showToast } = useApp();
+  const { showToast, refreshSession } = useApp();
   const [docs, setDocs] = useState<CandidateDocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterCat, setFilterCat] = useState<string>('all');
@@ -92,6 +92,7 @@ export function DocumentVaultTab() {
       });
       setExpiryDate('');
       showToast(`Uploaded ${file.name} securely`, 'success');
+      if (category === 'resume') await refreshSession();
       await load();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Upload failed', 'danger');
@@ -113,10 +114,19 @@ export function DocumentVaultTab() {
   const handleDownload = async (doc: CandidateDocumentItem) => {
     try {
       const { url } = await candidateService.getSignedDownloadUrl(doc.id);
+      const res = await fetch(`${url}&download=1`, { credentials: 'include' });
+      if (!res.ok) {
+        throw new Error(`Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = `${url}&download=1`;
+      a.href = blobUrl;
       a.download = doc.name;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Download failed', 'danger');
     }

@@ -5,6 +5,7 @@ import { env } from '../../core/env';
 import { AppError } from '../../core/errors';
 import { requireAuth } from '../../core/middleware/auth';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
+import { fileStorage } from '../../core/storage';
 import { CandidateDocumentModel } from './candidateDocument.model';
 import { UserModel } from './user.model';
 import { userService } from './user.service';
@@ -13,6 +14,8 @@ export const candidateRouter = Router();
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'image/jpeg',
   'image/jpg',
   'image/png',
@@ -184,32 +187,61 @@ candidateRouter.post(
 
     if (!ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())) {
       throw new AppError(
-        'Unsupported file type. Only PDF, JPG, and PNG files are allowed.',
+        'Unsupported file type. Only PDF, DOC, DOCX, JPG, and PNG files are allowed.',
         400,
         'UNSUPPORTED_FILE_TYPE'
       );
     }
 
     const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',')[1] : dataBase64;
-    const byteLength = Buffer.byteLength(rawBase64, 'base64');
-    if (byteLength > MAX_DOC_BYTES) {
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.byteLength > MAX_DOC_BYTES) {
       throw new AppError('File exceeds maximum 5 MB limit.', 400, 'FILE_TOO_LARGE');
     }
 
     const id = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const safeName = name.trim().replace(/[^a-zA-Z0-9._-]/g, '_');
+    const stored = await fileStorage.uploadBuffer(
+      `documents/${req.auth!.userId}/${id}-${safeName}`,
+      buffer,
+      mimeType.toLowerCase()
+    );
+
+    const uploadedAt = new Date().toISOString();
     const created = await CandidateDocumentModel.create({
       id,
       userId: req.auth!.userId,
       name: name.trim(),
       category,
       mimeType: mimeType.toLowerCase(),
-      sizeKb: Math.max(1, Math.round(byteLength / 1024)),
-      dataBase64: rawBase64,
+      sizeKb: Math.max(1, Math.round(buffer.byteLength / 1024)),
+      storageProvider: stored.provider,
+      storageKey: stored.storageKey,
+      dataBase64: stored.dataBase64,
       expiryDate: expiryDate || undefined,
       verificationStatus: 'pending',
       sharedWithApplied: Boolean(sharedWithApplied),
-      uploadedAt: new Date().toISOString(),
+      uploadedAt,
     });
+
+    if (category === 'resume') {
+      const resumeEntry = {
+        id,
+        name: name.trim(),
+        sizeKb: Math.max(1, Math.round(buffer.byteLength / 1024)),
+        uploadedAt,
+        isDefault: false,
+        mimeType: mimeType.toLowerCase(),
+        documentId: id,
+      };
+      await UserModel.updateOne(
+        { id: req.auth!.userId },
+        {
+          $push: { resumes: { $each: [resumeEntry], $position: 0, $slice: 10 } },
+          $set: { 'profile.updatedAt': uploadedAt },
+        }
+      );
+    }
 
     const obj = created.toJSON() as Record<string, unknown>;
     delete obj.dataBase64;
@@ -254,6 +286,18 @@ candidateRouter.delete(
       userId: req.auth!.userId,
     }).lean();
     if (!deleted) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
+    const delObj = deleted as Record<string, unknown>;
+    await fileStorage.deleteFile({
+      storageProvider: delObj.storageProvider as string | undefined,
+      storageKey: delObj.storageKey as string | undefined,
+    });
+    if (delObj.category === 'resume') {
+      const targetId = String(delObj.id);
+      await UserModel.updateOne(
+        { id: req.auth!.userId },
+        { $pull: { resumes: { $or: [{ id: targetId }, { documentId: targetId }] } } }
+      );
+    }
     res.json({ ok: true });
   })
 );
@@ -292,7 +336,11 @@ candidateRouter.get(
     if (!doc) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
 
     const d = doc as Record<string, unknown>;
-    const buf = Buffer.from(String(d.dataBase64 || ''), 'base64');
+    const buf = await fileStorage.readBuffer({
+      storageProvider: d.storageProvider as string | undefined,
+      storageKey: d.storageKey as string | undefined,
+      dataBase64: d.dataBase64 as string | undefined,
+    });
     res.setHeader('Content-Type', String(d.mimeType || 'application/octet-stream'));
     res.setHeader('Cache-Control', 'private, max-age=60');
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';

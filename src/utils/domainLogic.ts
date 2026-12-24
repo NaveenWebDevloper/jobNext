@@ -1,4 +1,30 @@
+import { DISTRICT_COORDS } from '../data/masters';
 import type { Job, SeekerProfile, User } from '../types';
+
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
+export function findNearestDistrict(
+  lat: number,
+  lng: number
+): { district: string; state: 'AP' | 'TS'; distanceKm: number } {
+  let best = { district: 'Hyderabad', state: 'TS' as 'AP' | 'TS', distanceKm: Infinity };
+  for (const [district, coords] of Object.entries(DISTRICT_COORDS)) {
+    const d = haversineKm(lat, lng, coords.lat, coords.lng);
+    if (d < best.distanceKm) {
+      best = { district, state: coords.state, distanceKm: d };
+    }
+  }
+  return best;
+}
 
 export const SPAM_KEYWORDS = [
   'registration fee',
@@ -207,4 +233,64 @@ export function normalizeSearchTerm(raw: string): string {
     }
   }
   return trimmed;
+}
+
+const COMPANY_AVATAR_PALETTE = [
+  '#275DF5',
+  '#0D9488',
+  '#7C3AED',
+  '#D97706',
+  '#DC2626',
+  '#2563EB',
+  '#059669',
+];
+
+/**
+ * Derives deterministic company initials and brand color from a company name.
+ */
+export function getCompanyAvatarMeta(companyName: string): { initials: string; color: string } {
+  const words = (companyName || 'CO').trim().split(/\s+/).filter(Boolean);
+  const initials =
+    words.length >= 2
+      ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+      : (words[0] || 'CO').slice(0, 2).toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < companyName.length; i++) {
+    hash = (hash * 31 + companyName.charCodeAt(i)) >>> 0;
+  }
+  return {
+    initials,
+    color: COMPANY_AVATAR_PALETTE[hash % COMPANY_AVATAR_PALETTE.length],
+  };
+}
+
+/**
+ * Formats a job's postedAt ISO timestamp into a concise relative label.
+ */
+export function formatRelativePosted(postedAt?: string): string {
+  if (!postedAt) return 'Recently';
+  const ts = new Date(postedAt).getTime();
+  if (!Number.isFinite(ts)) return 'Recently';
+  const diffDays = Math.floor((Date.now() - ts) / 86400000);
+  if (diffDays <= 0) return 'Posted today';
+  if (diffDays === 1) return 'Posted 1d ago';
+  if (diffDays <= 14) return `Posted ${diffDays}d ago`;
+  return `Posted ${new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`;
+}
+
+/**
+ * Formats an application deadline (expiresAt) when relevant and not expired.
+ */
+export function formatDeadlineBadge(expiresAt?: string): { text: string; urgent: boolean } | null {
+  if (!expiresAt) return null;
+  const ts = new Date(expiresAt).getTime();
+  if (!Number.isFinite(ts)) return null;
+  const diffDays = Math.ceil((ts - Date.now()) / 86400000);
+  if (diffDays < 0) return { text: 'Deadline passed', urgent: true };
+  if (diffDays === 0) return { text: 'Closes today', urgent: true };
+  if (diffDays <= 7) return { text: `Closes in ${diffDays}d`, urgent: true };
+  return {
+    text: `Apply by ${new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`,
+    urgent: false,
+  };
 }

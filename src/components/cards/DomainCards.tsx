@@ -4,7 +4,10 @@ import {
   Bookmark,
   Briefcase,
   Building2,
+  Calendar,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Code2,
   Compass,
   Factory,
@@ -24,7 +27,12 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { Company, Job, Sector } from '../../types';
-import { formatSalaryInr } from '../../utils/domainLogic';
+import {
+  formatDeadlineBadge,
+  formatRelativePosted,
+  formatSalaryInr,
+  getCompanyAvatarMeta,
+} from '../../utils/domainLogic';
 import { useI18n } from '../../i18n';
 import { Avatar, Button } from '../ui';
 
@@ -108,7 +116,7 @@ export function CompanyCard({ company }: { company: Company }) {
     <div className="flex w-[250px] shrink-0 flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-md">
       <div>
         <div className="flex flex-col items-center text-center">
-          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" />
+          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} />
           <div className="mt-3 w-full rounded-xl bg-[var(--surface-muted)] px-3 py-2.5">
             <p className="truncate text-sm font-bold text-[var(--text)]">{company.name}</p>
             <p className="mt-1 flex items-center justify-center gap-1.5 text-xs text-[var(--muted)] tabular-nums">
@@ -137,18 +145,39 @@ export function CompanyCard({ company }: { company: Company }) {
 export function JobCard({
   job,
   saved = false,
+  applied = false,
   onToggleSave,
+  onApplyNow,
   matchScore,
+  distanceKm,
+  matchReasons,
   compact = false,
 }: {
   job: Job;
   saved?: boolean;
+  applied?: boolean;
   onToggleSave?: (jobId: string) => void;
+  onApplyNow?: (job: Job) => void;
   matchScore?: number;
+  distanceKm?: number;
+  matchReasons?: string[];
   compact?: boolean;
 }) {
   const { lang } = useI18n();
   const salaryText = formatSalaryInr(job.salaryMin, job.salaryMax, job.salaryPeriod, lang);
+  const avatarMeta = getCompanyAvatarMeta(job.companyName);
+  const postedLabel = formatRelativePosted(job.postedAt);
+  const deadline = formatDeadlineBadge(job.expiresAt);
+  const expLabel =
+    job.experienceMin === 0 && job.experienceMax > 0
+      ? `0-${job.experienceMax} yrs (Fresher)`
+      : job.experienceMin === 0
+        ? 'Fresher'
+        : `${job.experienceMin}-${job.experienceMax} yrs`;
+  const skills = Array.isArray(job.skills) ? job.skills.filter(Boolean) : [];
+  const visibleSkills = skills.slice(0, 4);
+  const extraSkillsCount = Math.max(0, skills.length - visibleSkills.length);
+
   return (
     <article
       className={`flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-[var(--primary)]/50 hover:shadow-md ${
@@ -156,31 +185,40 @@ export function JobCard({
       }`}
     >
       <div>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <Link
-              to={`/jobs/${job.id}`}
-              className="block truncate text-base font-bold text-[var(--text)] hover:text-[var(--primary)]"
-            >
-              {lang === 'te' ? job.titleTe : job.title}
-            </Link>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
-              <span className="font-medium text-[var(--text)]">{job.companyName}</span>
-              {job.companyVerified && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Verified
-                  </span>
-                </>
-              )}
-              {matchScore !== undefined && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-semibold text-[var(--primary)] tabular-nums">{matchScore}% match</span>
-                </>
-              )}
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-3 min-w-0">
+            <Avatar
+              initials={job.companyLogoInitials || avatarMeta.initials}
+              color={job.companyLogoColor || avatarMeta.color}
+              size="md"
+              src={job.companyLogoUrl}
+              alt={job.companyName}
+            />
+            <div className="min-w-0">
+              <Link
+                to={`/jobs/${job.id}`}
+                className="block truncate text-base font-bold text-[var(--text)] hover:text-[var(--primary)]"
+              >
+                {lang === 'te' ? job.titleTe : job.title}
+              </Link>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
+                <span className="font-semibold text-[var(--text)]">{job.companyName}</span>
+                {job.companyVerified && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--success)]">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Verified
+                    </span>
+                  </>
+                )}
+                {matchScore !== undefined && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-[var(--primary)] tabular-nums">{matchScore}% match</span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
           {onToggleSave && (
@@ -188,51 +226,121 @@ export function JobCard({
               type="button"
               onClick={() => onToggleSave(job.id)}
               aria-label={saved ? `Unsave ${job.title}` : `Save ${job.title}`}
-              className={`rounded-full p-2 transition-colors cursor-pointer ${
-                saved ? 'bg-[var(--primary-soft)] text-[var(--primary)]' : 'text-[var(--muted)] hover:bg-[var(--surface-muted)]'
+              title={saved ? 'Saved' : 'Save Job'}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                saved
+                  ? 'border-[var(--primary)]/30 bg-[var(--primary-soft)] text-[var(--primary)]'
+                  : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
               }`}
             >
-              <Bookmark className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} />
+              <Bookmark className={`h-3.5 w-3.5 ${saved ? 'fill-current' : ''}`} />
+              <span className="hidden sm:inline">{saved ? 'Saved' : 'Save'}</span>
             </button>
           )}
         </div>
 
-        {/* Clean unboxed metadata row */}
+        {/* Location, salary, experience & work mode */}
         <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--muted)] tabular-nums">
           <span className="inline-flex items-center gap-1 text-[var(--text)] font-medium">
             <MapPin className="h-3.5 w-3.5 text-[var(--muted)]" />
             {job.district}{job.mandal ? `, ${job.mandal}` : ''}
+            {distanceKm !== undefined ? ` (${distanceKm} km)` : ''}
           </span>
           <span aria-hidden="true">·</span>
           <span className="font-semibold text-[var(--text)]">{salaryText}</span>
           <span aria-hidden="true">·</span>
-          <span>
-            {job.experienceMin === 0 ? 'Fresher' : `${job.experienceMin}-${job.experienceMax} yrs`}
+          <span className="inline-flex items-center gap-1">
+            <Briefcase className="h-3 w-3 text-[var(--muted)]" />
+            {expLabel}
           </span>
+          <span aria-hidden="true">·</span>
+          <span className="capitalize">{job.workMode}</span>
           <span aria-hidden="true">·</span>
           <span>{job.qualification}</span>
         </div>
 
+        {/* Concise description */}
         <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
           {lang === 'te' ? job.descriptionTe : job.description}
         </p>
+
+        {/* Required skills */}
+        {visibleSkills.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            {visibleSkills.map((sk) => (
+              <span
+                key={sk}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text)]"
+              >
+                {sk}
+              </span>
+            ))}
+            {extraSkillsCount > 0 && (
+              <span className="text-[11px] font-semibold text-[var(--muted)]">
+                +{extraSkillsCount} more
+              </span>
+            )}
+          </div>
+        )}
+
+        {matchReasons && matchReasons.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {matchReasons.map((r) => (
+              <span
+                key={r}
+                className="rounded-full bg-[var(--primary-soft)]/70 px-2 py-0.5 text-[10px] font-semibold text-[var(--primary)]"
+              >
+                {r}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-        <span className="text-xs text-[var(--muted)] truncate">
-          {job.isWalkIn
-            ? 'Walk-in Drive'
-            : job.isOverseas
-              ? 'MEA Verified Overseas'
-              : job.womenFriendly
-                ? 'Women-Friendly · Zero Fee'
-                : 'Zero Candidate Fee'}
-        </span>
-        <Link to={`/jobs/${job.id}`}>
-          <Button variant="soft" size="sm">
-            {lang === 'te' ? 'వివరాలు' : 'View & Apply'}
-          </Button>
-        </Link>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--muted)]">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="h-3 w-3" />
+            {postedLabel}
+          </span>
+          {deadline && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                className={`inline-flex items-center gap-1 font-medium ${
+                  deadline.urgent ? 'text-amber-700 dark:text-amber-400' : ''
+                }`}
+              >
+                <Calendar className="h-3 w-3" />
+                {deadline.text}
+              </span>
+            </>
+          )}
+          {job.isWalkIn && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-[var(--primary)]">Walk-in Drive</span>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {applied ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Applied
+            </span>
+          ) : onApplyNow ? (
+            <Button variant="primary" size="sm" onClick={() => onApplyNow(job)}>
+              {lang === 'te' ? 'దరఖాస్తు చేయండి' : 'Apply Now'}
+            </Button>
+          ) : (
+            <Link to={`/jobs/${job.id}`}>
+              <Button variant="soft" size="sm">
+                {lang === 'te' ? 'దరఖాస్తు చేయండి' : 'Apply Now'}
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
     </article>
   );

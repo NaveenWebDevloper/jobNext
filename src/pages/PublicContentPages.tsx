@@ -36,9 +36,22 @@ export function WalkInsPage() {
   const filtered = useMemo(() => {
     let list = events;
     if (filterKind !== 'all') list = list.filter((e) => e.type === filterKind);
-    if (dayChip === 'today') list = list.slice(0, 8);
-    if (dayChip === 'tomorrow') list = list.slice(4, 14);
-    if (dayChip === 'weekend') list = list.slice(8, 18);
+    const today = new Date();
+    const toYmd = (d: Date) => d.toISOString().slice(0, 10);
+    const todayStr = toYmd(today);
+    const tomorrowStr = toYmd(new Date(today.getTime() + 86400000));
+
+    if (dayChip === 'today') {
+      list = list.filter((e) => e.date === todayStr);
+    } else if (dayChip === 'tomorrow') {
+      list = list.filter((e) => e.date === tomorrowStr);
+    } else if (dayChip === 'weekend') {
+      list = list.filter((e) => {
+        if (!e.date) return false;
+        const day = new Date(e.date).getDay();
+        return day === 0 || day === 6;
+      });
+    }
     return list;
   }, [events, filterKind, dayChip]);
 
@@ -271,7 +284,7 @@ export function CompanyDetailPage() {
     <div className="mx-auto max-w-[1120px] px-4 py-8 space-y-6">
       <Card className="p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" />
+          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-extrabold">{company.name}</h1>

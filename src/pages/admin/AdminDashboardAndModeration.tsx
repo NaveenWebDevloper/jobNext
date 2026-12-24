@@ -11,22 +11,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Check, Edit3, Plus, RefreshCw, ShieldAlert, Trash2, X } from 'lucide-react';
-import type { BlacklistEntry, Company, CompanyReview, Job } from '../../types';
-import { adminService } from '../../services/api';
+import { Check, Download, Edit3, Eye, Plus, RefreshCw, ShieldAlert, Trash2, Upload, X } from 'lucide-react';
+import type { BlacklistEntry, CandidateDocumentItem, Company, CompanyReview, Job } from '../../types';
+import { adminService, jobsService, resumesService } from '../../services/api';
+import { resizeImageFileToDataUrl } from '../../utils/imageResize';
 import { useApp } from '../../store/AppContext';
-import { AlertBox, Badge, Button, Card, Input, Select, Skeleton } from '../../components/ui';
+import { AlertBox, Avatar, Badge, Button, Card, Input, Modal, Select, Skeleton } from '../../components/ui';
 import { DataTable } from '../../components/ui/DataTable';
 import { StatCard } from '../../components/cards/DomainCards';
-
-const GROWTH_DATA = [
-  { month: 'Jul', signups: 4200 },
-  { month: 'Aug', signups: 6100 },
-  { month: 'Sep', signups: 8400 },
-  { month: 'Oct', signups: 11200 },
-  { month: 'Nov', signups: 14800 },
-  { month: 'Dec', signups: 18900 },
-];
 
 export function AdminDashboardPage() {
   const [snap, setSnap] = useState<Awaited<ReturnType<typeof adminService.getDashboardOverview>> | null>(null);
@@ -121,13 +113,18 @@ export function AdminDashboardPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
-          <h2 className="mb-3 text-sm font-bold">Regional Growth (Signups)</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold">Platform Growth (Last 6 Months Signups)</h2>
+            <Link to="/admin/reports" className="text-xs font-semibold text-[#275df5] hover:underline">
+              Full Reports →
+            </Link>
+          </div>
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={GROWTH_DATA}>
+              <AreaChart data={snap.signupSeries || []}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} />
+                <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
                 <Tooltip />
                 <Area type="monotone" dataKey="signups" stroke="#275df5" fill="#275df5" fillOpacity={0.15} />
               </AreaChart>
@@ -176,13 +173,18 @@ export function AdminDashboardPage() {
 export function AdminVerificationPage() {
   const { user, showToast } = useApp();
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [identityDocs, setIdentityDocs] = useState<(CandidateDocumentItem & { ownerName: string; ownerEmail: string })[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [editing, setEditing] = useState<Company | null>(null);
   const [notes, setNotes] = useState('');
 
   const load = async () => {
-    const s = await adminService.getDashboardSnapshot();
+    const [s, docsRes] = await Promise.all([
+      adminService.getDashboardSnapshot(),
+      adminService.listResumes({ category: 'identity', limit: 50 }).catch(() => ({ items: [] })),
+    ]);
     setCompanies(s.companies);
+    setIdentityDocs((docsRes.items || []) as (CandidateDocumentItem & { ownerName: string; ownerEmail: string })[]);
   };
 
   useEffect(() => {
@@ -245,11 +247,54 @@ export function AdminVerificationPage() {
             <Input
               label="Job Credits"
               type="number"
-              value={String(editing.credits || 0)}
+              value={String(editing.credits ?? (editing as unknown as { jobCreditsRemaining?: number }).jobCreditsRemaining ?? 0)}
               onChange={(e) =>
                 setEditing({ ...editing, credits: Number(e.target.value) })
               }
             />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3">
+            <Avatar
+              initials={editing.logoInitials || editing.name.slice(0, 2).toUpperCase()}
+              color={editing.logoColor || '#275DF5'}
+              size="md"
+              src={editing.logoUrl}
+              alt={editing.name}
+            />
+            <div className="flex-1 min-w-[200px]">
+              <Input
+                label="Company Logo URL (or upload)"
+                value={editing.logoUrl?.startsWith('data:') ? '' : editing.logoUrl || ''}
+                onChange={(e) => setEditing({ ...editing, logoUrl: e.target.value })}
+                placeholder="https://..."
+              />
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold hover:border-[#275df5]">
+              <Upload className="h-3.5 w-3.5" /> Upload Logo
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const dataUrl = await resizeImageFileToDataUrl(file, 256);
+                    setEditing({ ...editing, logoUrl: dataUrl });
+                    showToast('Logo ready! Click Save Details.', 'success');
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Logo upload failed', 'danger');
+                  } finally {
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
+            {editing.logoUrl && (
+              <Button size="sm" variant="ghost" onClick={() => setEditing({ ...editing, logoUrl: '' })}>
+                Remove
+              </Button>
+            )}
           </div>
           <Input
             label="Verification Remarks"
@@ -257,6 +302,42 @@ export function AdminVerificationPage() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+          {identityDocs.filter((d) => d.name.startsWith('Company_')).length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-[var(--border)] p-3 text-xs">
+              <p className="font-bold">Uploaded Verification Documents</p>
+              {identityDocs
+                .filter((d) => d.name.startsWith('Company_'))
+                .slice(0, 6)
+                .map((d) => (
+                  <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/50 pb-1.5">
+                    <span>
+                      <strong>{d.name}</strong> ({d.ownerEmail}) · <Badge tone={d.verificationStatus === 'verified' ? 'success' : 'warning'}>{d.verificationStatus}</Badge>
+                    </span>
+                    <div className="flex gap-1.5">
+                      <a
+                        href={resumesService.getDownloadPath(d.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:underline"
+                      >
+                        <Download className="h-3 w-3" /> View
+                      </a>
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={async () => {
+                          await adminService.verifyResume(d.id, 'verified');
+                          showToast('Document marked verified', 'success');
+                          void load();
+                        }}
+                      >
+                        Verify Doc
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -264,8 +345,12 @@ export function AdminVerificationPage() {
                 await adminService.updateCompanyAdmin(editing.id, {
                   name: editing.name,
                   gstNumber: editing.gstNumber,
-                  credits: editing.credits,
-                });
+                  gstin: editing.gstNumber,
+                  logoUrl: editing.logoUrl || '',
+                  logoInitials: editing.logoInitials,
+                  logoColor: editing.logoColor,
+                  jobCreditsRemaining: editing.credits,
+                } as Partial<Company>);
                 showToast('Company details saved', 'success');
                 setEditing(null);
                 load();
@@ -291,7 +376,23 @@ export function AdminVerificationPage() {
         getSearchText={(c) => `${c.name} ${c.district} ${c.gstNumber || ''}`}
         exportFilename="companies-verification.csv"
         columns={[
-          { key: 'name', header: 'Company', render: (c) => <span className="font-bold">{c.name}</span>, exportValue: (c) => c.name },
+          {
+            key: 'name',
+            header: 'Company',
+            render: (c) => (
+              <div className="flex items-center gap-2.5">
+                <Avatar
+                  initials={c.logoInitials || c.name.slice(0, 2).toUpperCase()}
+                  color={c.logoColor || '#275DF5'}
+                  size="sm"
+                  src={c.logoUrl}
+                  alt={c.name}
+                />
+                <span className="font-bold">{c.name}</span>
+              </div>
+            ),
+            exportValue: (c) => c.name,
+          },
           { key: 'district', header: 'District', render: (c) => `${c.district}, ${c.state}` },
           { key: 'gst', header: 'GSTIN / CIN', render: (c) => <span className="font-mono text-[11px]">{c.gstNumber || 'Not uploaded'}</span> },
           {
@@ -330,15 +431,23 @@ export function AdminModerationPage() {
   const { user, showToast } = useApp();
   const [tab, setTab] = useState<'jobs' | 'reviews' | 'blacklist'>('jobs');
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [companyMap, setCompanyMap] = useState<Record<string, Company>>({});
   const [reviews, setReviews] = useState<CompanyReview[]>([]);
   const [blacklist, setBlacklist] = useState<BlacklistEntry[]>([]);
   const [queueFilter, setQueueFilter] = useState<'all' | 'pending_review' | 'overseas'>('all');
   const [editingJob, setEditingJob] = useState<Job | null>(null);
+  const [previewJob, setPreviewJob] = useState<Job | null>(null);
+  const [rejectJobTarget, setRejectJobTarget] = useState<Job | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
   const [newBlk, setNewBlk] = useState({ type: 'keyword' as BlacklistEntry['type'], value: '', reason: '' });
 
   const load = async () => {
     const s = await adminService.getDashboardSnapshot();
     setJobs(s.jobs);
+    const map: Record<string, Company> = {};
+    for (const c of s.companies) map[c.id] = c;
+    setCompanyMap(map);
     setReviews(s.reviews);
     setBlacklist(s.blacklist);
   };
@@ -429,13 +538,79 @@ export function AdminModerationPage() {
             </Card>
           )}
 
+          {selectedJobIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#275df5] bg-blue-50/60 dark:bg-blue-950/30 px-4 py-2 text-xs">
+              <span className="font-bold">{selectedJobIds.length} job(s) selected</span>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    for (const id of selectedJobIds) {
+                      await adminService.moderateJob(id, 'active', user?.email || 'admin');
+                    }
+                    showToast(`Approved ${selectedJobIds.length} job(s)`, 'success');
+                    setSelectedJobIds([]);
+                    void load();
+                  }}
+                >
+                  Bulk Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={async () => {
+                    for (const id of selectedJobIds) {
+                      await adminService.moderateJob(id, 'rejected', user?.email || 'admin');
+                    }
+                    showToast(`Rejected ${selectedJobIds.length} job(s)`, 'info');
+                    setSelectedJobIds([]);
+                    void load();
+                  }}
+                >
+                  Bulk Reject
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedJobIds([])}>Clear</Button>
+              </div>
+            </div>
+          )}
+
           <DataTable
             data={filteredJobs}
             getSearchText={(j) => `${j.title} ${j.companyName} ${j.district}`}
             exportFilename="jobs-moderation.csv"
             columns={[
+              {
+                key: 'sel',
+                header: '',
+                render: (j) => (
+                  <input
+                    type="checkbox"
+                    checked={selectedJobIds.includes(j.id)}
+                    onChange={(e) =>
+                      setSelectedJobIds((prev) =>
+                        e.target.checked ? [...prev, j.id] : prev.filter((id) => id !== j.id)
+                      )
+                    }
+                  />
+                ),
+              },
               { key: 'title', header: 'Job Title', render: (j) => <span className="font-bold">{j.title}</span>, exportValue: (j) => j.title },
-              { key: 'company', header: 'Company', render: (j) => j.companyName },
+              {
+                key: 'company',
+                header: 'Company',
+                render: (j) => {
+                  const comp = companyMap[j.companyId];
+                  const logoUrl = j.companyLogoUrl || comp?.logoUrl;
+                  const initials = j.companyLogoInitials || comp?.logoInitials || (j.companyName || 'CO').slice(0, 2).toUpperCase();
+                  const color = j.companyLogoColor || comp?.logoColor || '#275DF5';
+                  return (
+                    <div className="flex items-center gap-2">
+                      <Avatar initials={initials} color={color} size="sm" src={logoUrl} alt={j.companyName} />
+                      <span>{j.companyName}</span>
+                    </div>
+                  );
+                },
+              },
               { key: 'district', header: 'District', render: (j) => j.district },
               {
                 key: 'signals',
@@ -455,6 +630,9 @@ export function AdminModerationPage() {
                 header: 'Moderate',
                 render: (j) => (
                   <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" onClick={() => setPreviewJob(j)}>
+                      <Eye className="h-3 w-3" />
+                    </Button>
                     <Button size="sm" variant="outline" onClick={() => setEditingJob(j)}>
                       <Edit3 className="h-3 w-3" />
                     </Button>
@@ -462,9 +640,13 @@ export function AdminModerationPage() {
                       size="sm"
                       variant="soft"
                       onClick={async () => {
-                        await adminService.moderateJob(j.id, 'active', user?.email || 'admin');
-                        showToast('Job approved', 'success');
-                        load();
+                        try {
+                          await adminService.moderateJob(j.id, 'active', user?.email || 'admin');
+                          showToast('Job approved', 'success');
+                          load();
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Failed to approve job', 'danger');
+                        }
                       }}
                     >
                       Approve
@@ -472,19 +654,77 @@ export function AdminModerationPage() {
                     <Button
                       size="sm"
                       variant="danger"
-                      onClick={async () => {
-                        await adminService.moderateJob(j.id, 'rejected', user?.email || 'admin');
-                        showToast('Job rejected', 'info');
-                        load();
+                      onClick={() => {
+                        setRejectJobTarget(j);
+                        setRejectReason('');
                       }}
                     >
                       Reject
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          await jobsService.deleteJob(j.id);
+                          showToast('Job deleted', 'info');
+                          load();
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Failed to delete job', 'danger');
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-[var(--danger)]" />
                     </Button>
                   </div>
                 ),
               },
             ]}
           />
+
+          <Modal open={Boolean(previewJob)} onClose={() => setPreviewJob(null)} title={previewJob?.title || 'Job Preview'}>
+            {previewJob && (
+              <div className="space-y-3 text-xs">
+                <p className="font-bold text-sm">{previewJob.companyName} · {previewJob.district}</p>
+                <p className="text-[var(--muted)]">
+                  Salary: ₹{previewJob.salaryMin?.toLocaleString('en-IN')} – ₹{previewJob.salaryMax?.toLocaleString('en-IN')} · {previewJob.qualification} · {previewJob.jobType}
+                </p>
+                <div className="rounded-xl border border-[var(--border)] p-3 whitespace-pre-wrap">
+                  {previewJob.description}
+                </div>
+                <p><strong>Skills:</strong> {(previewJob.skills || []).join(', ')}</p>
+              </div>
+            )}
+          </Modal>
+
+          <Modal open={Boolean(rejectJobTarget)} onClose={() => setRejectJobTarget(null)} title="Reject Job Listing">
+            {rejectJobTarget && (
+              <div className="space-y-3 text-xs">
+                <p className="font-bold">{rejectJobTarget.title} ({rejectJobTarget.companyName})</p>
+                <Input
+                  label="Rejection Reason (sent to employer)"
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="e.g. Suspicious fee demand or incomplete job details"
+                />
+                <Button
+                  variant="danger"
+                  className="w-full"
+                  onClick={async () => {
+                    await adminService.updateJobAdmin(rejectJobTarget.id, {
+                      status: 'rejected',
+                      ...(rejectReason.trim() ? { rejectionReason: rejectReason.trim() } : {}),
+                    } as Partial<Job>);
+                    setRejectJobTarget(null);
+                    showToast('Job rejected & employer notified', 'info');
+                    load();
+                  }}
+                >
+                  Confirm Rejection
+                </Button>
+              </div>
+            )}
+          </Modal>
         </>
       )}
 

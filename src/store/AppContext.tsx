@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
 import type {
   AdminSubRole,
   FeatureFlags,
@@ -8,6 +9,7 @@ import type {
 } from '../types';
 import { DEFAULT_FEATURE_FLAGS } from '../data/seedData';
 import { authService, contentService, notificationsService } from '../services/api';
+import { getAuthToken } from '../services/http';
 
 export interface ToastItem {
   id: string;
@@ -128,6 +130,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshSession();
   }, [refreshSession]);
+
+  // Real-time Socket.IO listener on stateful Node servers (silently skips if serverless)
+  useEffect(() => {
+    if (!user?.id) return;
+    const token = getAuthToken();
+    const socket = io({
+      path: '/socket.io',
+      auth: { token },
+      transports: ['websocket', 'polling'],
+      reconnectionAttempts: 2,
+      autoConnect: true,
+    });
+    socket.on('notification:new', () => {
+      void refreshNotifications(user.id);
+    });
+    socket.on('message:new', (payload) => {
+      window.dispatchEvent(new CustomEvent('jobznext:message', { detail: payload }));
+    });
+    socket.on('connect_error', () => {
+      socket.disconnect();
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [user?.id, refreshNotifications]);
 
   const demoLogin = async (role: UserRole, subRole?: AdminSubRole) => {
     const logged = await authService.demoLogin(role, subRole);

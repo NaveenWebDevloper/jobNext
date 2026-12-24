@@ -118,4 +118,21 @@ html[lang="te"] body {
     background: #ffffff !important;
     color: #000000 !important;
   }
+  body * {
+    visibility: hidden;
+  }
+  #resume-print-sheet,
+  #resume-print-sheet * {
+    visibility: visible;
+  }
+  #resume-print-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    transform: none !important;
+  }
 }

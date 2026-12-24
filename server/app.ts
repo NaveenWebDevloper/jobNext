@@ -1,24 +1,31 @@
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
+import swaggerUi from 'swagger-ui-express';
 import { connectDb, isDbConnected } from './core/db';
 import { env } from './core/env';
 import { globalErrorHandler, notFoundHandler } from './core/errors';
+import { openApiSpec } from './docs/openapi';
 import { adminRouter } from './modules/admin/admin.routes';
 import { aiRouter } from './modules/ai/ai.routes';
 import { applicationRouter } from './modules/applications/application.routes';
 import { auditRouter } from './modules/audit/audit.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import { billingRouter } from './modules/billing/billing.routes';
+import { paymentRouter, subscriptionRouter } from './modules/billing/subscription.routes';
 import { cmsRouter } from './modules/cms/cms.routes';
 import { companyRouter } from './modules/companies/company.routes';
+import { interviewRouter } from './modules/interviews/interview.routes';
 import { jobRouter } from './modules/jobs/job.routes';
 import { masterRouter } from './modules/masters/master.routes';
 import { messagingRouter } from './modules/messaging/messaging.routes';
 import { prepareRouter } from './modules/prepare/prepare.routes';
 import { recruiterRouter } from './modules/recruiter/recruiter.routes';
+import { recruiterTeamRouter } from './modules/recruiter/team.routes';
+import { seoRouter } from './modules/seo/seo.routes';
 import { supportRouter } from './modules/support/support.routes';
 import { candidateRouter } from './modules/users/candidate.routes';
+import { resumeRouter } from './modules/users/resume.routes';
 import { userRouter } from './modules/users/user.routes';
 
 export const app = express();
@@ -50,19 +57,43 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// SEO dynamic sitemap (requires DB connection)
+app.use(async (req, res, next) => {
+  if (req.path === '/sitemap.xml') {
+    try {
+      await connectDb();
+    } catch {
+      // continue to handler
+    }
+  }
+  next();
+});
+app.use('/', seoRouter);
+
+// OpenAPI / Swagger Docs
+app.get('/api/openapi.json', (_req, res) => {
+  res.json(openApiSpec);
+});
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+
 // Modular Monolith v1 API
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/users', userRouter);
 app.use('/api/v1/candidate', candidateRouter);
+app.use('/api/v1/resumes', resumeRouter);
 app.use('/api/v1/recruiter', recruiterRouter);
+app.use('/api/v1/recruiters', recruiterTeamRouter);
 app.use('/api/v1/companies', companyRouter);
 app.use('/api/v1/jobs', jobRouter);
 app.use('/api/v1/applications', applicationRouter);
+app.use('/api/v1/interviews', interviewRouter);
 app.use('/api/v1/messaging', messagingRouter);
 app.use('/api/v1/prepare', prepareRouter);
 app.use('/api/v1/cms', cmsRouter);
 app.use('/api/v1/masters', masterRouter);
 app.use('/api/v1/billing', billingRouter);
+app.use('/api/v1/subscriptions', subscriptionRouter);
+app.use('/api/v1/payments', paymentRouter);
 app.use('/api/v1/support', supportRouter);
 app.use('/api/v1/audit', auditRouter);
 app.use('/api/v1/admin', adminRouter);

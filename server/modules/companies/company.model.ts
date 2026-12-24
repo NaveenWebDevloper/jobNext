@@ -15,6 +15,7 @@ const CompanySchema = new Schema(
     perks: { type: [String], default: [] },
     logoInitials: { type: String, default: 'CO' },
     logoColor: { type: String, default: '#275DF5' },
+    logoUrl: { type: String, default: '' },
     rating: { type: Number, default: 4.0 },
     reviewCount: { type: Number, default: 0 },
     verificationStatus: {
@@ -30,9 +31,17 @@ const CompanySchema = new Schema(
     planName: { type: String, default: 'Free Starter' },
     jobCreditsRemaining: { type: Number, default: 2 },
     teamMembers: { type: [Schema.Types.Mixed], default: [] },
+    officeLat: { type: Number },
+    officeLng: { type: Number },
+    geoLocation: {
+      type: { type: String, enum: ['Point'] },
+      coordinates: { type: [Number], default: undefined },
+    },
   },
   baseSchemaOptions
 );
+
+CompanySchema.index({ geoLocation: '2dsphere' });
 
 export const CompanyModel =
   mongoose.models.Company || mongoose.model('Company', CompanySchema);

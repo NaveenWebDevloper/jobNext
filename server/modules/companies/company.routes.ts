@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
+import { getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { companyService } from './company.service';
@@ -30,9 +31,10 @@ companyRouter.get(
 companyRouter.patch(
   '/:id',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
-    const updated = await companyService.updateCompany(String(req.params.id), req.body || {}, {
+    const { companyId } = await getAuthorizedCompanyContext(req, String(req.params.id));
+    const updated = await companyService.updateCompany(companyId, req.body || {}, {
       id: req.auth!.userId,
       email: req.auth!.email,
       role: req.auth!.adminSubRole || req.auth!.role,

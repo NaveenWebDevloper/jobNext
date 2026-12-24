@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
+import { requireRecruiterPermission } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { userService } from '../users/user.service';
@@ -15,17 +16,29 @@ async function getRecruiterCompanyId(userId: string): Promise<string | undefined
 recruiterRouter.get(
   '/dashboard-stats',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req.auth!.userId);
     res.json(await recruiterService.getDashboardStats(companyId));
   })
 );
 
+recruiterRouter.get(
+  '/analytics',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  asyncHandler(async (req, res) => {
+    const companyId = await getRecruiterCompanyId(req.auth!.userId);
+    const days = req.query.days ? Number(req.query.days) : 7;
+    res.json(await recruiterService.getAnalytics(companyId, days));
+  })
+);
+
 recruiterRouter.post(
   '/candidates/search',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req.auth!.userId);
     res.json(await recruiterService.searchCandidates(req.body || {}, companyId));
@@ -35,7 +48,8 @@ recruiterRouter.post(
 recruiterRouter.get(
   '/candidates/:id',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req.auth!.userId);
     res.json(
@@ -51,7 +65,7 @@ recruiterRouter.get(
 recruiterRouter.post(
   '/candidates/bulk-shortlist',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || 'comp-default';
     const { jobId, candidateIds } = req.body || {};
@@ -69,7 +83,8 @@ recruiterRouter.post(
 recruiterRouter.get(
   '/jobs/:jobId/recommendations',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req.auth!.userId);
     res.json(await recruiterService.getJobRecommendations(String(req.params.jobId), companyId));
@@ -79,7 +94,7 @@ recruiterRouter.get(
 recruiterRouter.get(
   '/folders',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(await recruiterService.listFolders(companyId));
@@ -89,7 +104,7 @@ recruiterRouter.get(
 recruiterRouter.post(
   '/folders',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.status(201).json(await recruiterService.createFolder(companyId, req.auth!.userId, String(req.body?.name || 'Shortlist')));
@@ -99,7 +114,7 @@ recruiterRouter.post(
 recruiterRouter.post(
   '/folders/:id/candidates',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(
@@ -115,7 +130,7 @@ recruiterRouter.post(
 recruiterRouter.delete(
   '/folders/:id',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(await recruiterService.deleteFolder(String(req.params.id), companyId));
@@ -125,7 +140,7 @@ recruiterRouter.delete(
 recruiterRouter.put(
   '/notes/:candidateId',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(
@@ -142,7 +157,7 @@ recruiterRouter.put(
 recruiterRouter.get(
   '/saved-searches',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(await recruiterService.listSavedSearches(companyId));
@@ -152,7 +167,7 @@ recruiterRouter.get(
 recruiterRouter.post(
   '/saved-searches',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.status(201).json(
@@ -169,7 +184,7 @@ recruiterRouter.post(
 recruiterRouter.delete(
   '/saved-searches/:id',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(await recruiterService.deleteSavedSearch(String(req.params.id), companyId));
@@ -179,7 +194,7 @@ recruiterRouter.delete(
 recruiterRouter.get(
   '/recent-views',
   requireAuth,
-  requireRole('employer', 'agency', 'admin'),
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const companyId = (await getRecruiterCompanyId(req.auth!.userId)) || req.auth!.userId;
     res.json(await recruiterService.listRecentViews(companyId));
