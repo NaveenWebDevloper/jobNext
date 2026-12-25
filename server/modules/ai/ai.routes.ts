@@ -1,27 +1,88 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, type ContentListUnion } from '@google/genai';
 import { Router } from 'express';
 import { env } from '../../core/env';
 
 export const aiRouter = Router();
 
+const GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+] as const;
+
 function getGeminiClient() {
-  const apiKey = env.GEMINI_API_KEY;
+  const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
-  const client = new GoogleGenAI({
+  return new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    // Google AI enforces >= 10s deadline; fail fast on retries (attempts: 1) so model fallback runs immediately.
+    httpOptions: {
+      timeout: 15000,
+      retryOptions: { attempts: 1 },
+    },
   });
-  const origCreate = client.interactions.create.bind(client.interactions);
-  client.interactions.create = ((...args: Parameters<typeof origCreate>) =>
-    Promise.race([
-      origCreate(...args),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Gemini request timeout')), 8000)
-      ),
-    ])) as typeof origCreate;
-  return client;
+}
+
+function parseJsonSafe<T>(raw: string | undefined): T {
+  const cleaned = (raw || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '{}') as T;
+}
+
+async function generateGeminiText(
+  ai: GoogleGenAI,
+  contents: ContentListUnion,
+  systemInstruction?: string
+): Promise<string> {
+  let lastErr: unknown;
+  for (const model of GEMINI_MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: systemInstruction ? { systemInstruction } : undefined,
+      });
+      const text = (response.text || '').trim();
+      if (text) return text;
+      throw new Error(`Empty response from ${model}`);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[AI] ${model} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('All Gemini models failed');
+}
+
+async function generateGeminiJson<T>(
+  ai: GoogleGenAI,
+  contents: ContentListUnion,
+  responseJsonSchema: Record<string, unknown>,
+  systemInstruction?: string
+): Promise<T> {
+  let lastErr: unknown;
+  for (const model of GEMINI_MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          responseMimeType: 'application/json',
+          responseJsonSchema,
+          ...(systemInstruction ? { systemInstruction } : {}),
+        },
+      });
+      return parseJsonSafe<T>(response.text);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[AI JSON] ${model} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('All Gemini JSON models failed');
 }
 
 interface StructuredJdFields {
@@ -189,29 +250,21 @@ Return JSON with:
 - "benefits": 2-3 practical perks or growth benefits (no bullet symbol prefixes).
 - "skills": 4-6 short skill keywords.`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            overview: { type: 'string' },
-            responsibilities: { type: 'array', items: { type: 'string' } },
-            requirements: { type: 'array', items: { type: 'string' } },
-            benefits: { type: 'array', items: { type: 'string' } },
-            skills: { type: 'array', items: { type: 'string' } },
-          },
-          required: ['overview', 'responsibilities', 'requirements', 'skills'],
+    const parsed = await generateGeminiJson<Partial<StructuredJdFields> & { skills?: string[] }>(
+      ai,
+      prompt,
+      {
+        type: 'object',
+        properties: {
+          overview: { type: 'string' },
+          responsibilities: { type: 'array', items: { type: 'string' } },
+          requirements: { type: 'array', items: { type: 'string' } },
+          benefits: { type: 'array', items: { type: 'string' } },
+          skills: { type: 'array', items: { type: 'string' } },
         },
-      },
-    });
-    const parsed = JSON.parse(interaction.output_text || '{}') as Partial<StructuredJdFields> & {
-      skills?: string[];
-    };
+        required: ['overview', 'responsibilities', 'requirements', 'skills'],
+      }
+    );
     const structured: StructuredJdFields = {
       overview:
         typeof parsed.overview === 'string' && parsed.overview.trim()
@@ -275,29 +328,24 @@ aiRouter.post('/resume-parse', async (req, res) => {
   }
 
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Extract structured resume fields from this text:\n\n${text.slice(0, 4000)}`,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            fullName: { type: 'string' },
-            headline: { type: 'string' },
-            skills: { type: 'array', items: { type: 'string' } },
-            experienceYears: { type: 'number' },
-            summary: { type: 'string' },
-          },
-          required: ['fullName', 'headline', 'skills', 'experienceYears', 'summary'],
+    const parsed = await generateGeminiJson<Record<string, unknown>>(
+      ai,
+      `Extract structured resume fields from this text:\n\n${text.slice(0, 4000)}`,
+      {
+        type: 'object',
+        properties: {
+          fullName: { type: 'string' },
+          headline: { type: 'string' },
+          skills: { type: 'array', items: { type: 'string' } },
+          experienceYears: { type: 'number' },
+          summary: { type: 'string' },
         },
-      },
-    });
-    const parsed = JSON.parse(interaction.output_text || '{}');
+        required: ['fullName', 'headline', 'skills', 'experienceYears', 'summary'],
+      }
+    );
     res.json({ source: 'gemini', ...parsed });
-  } catch {
+  } catch (err) {
+    console.warn('[AI /resume-parse] fallback:', err instanceof Error ? err.message : err);
     res.json({
       source: 'mock',
       fullName: 'Candidate Profile',
@@ -343,26 +391,21 @@ aiRouter.post('/scam-check', async (req, res) => {
   }
 
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Analyze this job offer message/link for recruitment scam risks in India (Andhra Pradesh / Telangana context). Never pay money for a job. Classify verdict strictly as "Safe", "Be careful", or "Likely scam", and provide 2-4 crisp bullet reasons.\n\nInput:\n${message.slice(0, 3000)}`,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            verdict: { type: 'string' },
-            reasons: { type: 'array', items: { type: 'string' } },
-          },
-          required: ['verdict', 'reasons'],
+    const parsed = await generateGeminiJson<Record<string, unknown>>(
+      ai,
+      `Analyze this job offer message/link for recruitment scam risks in India (Andhra Pradesh / Telangana context). Never pay money for a job. Classify verdict strictly as "Safe", "Be careful", or "Likely scam", and provide 2-4 crisp bullet reasons.\n\nInput:\n${message.slice(0, 3000)}`,
+      {
+        type: 'object',
+        properties: {
+          verdict: { type: 'string' },
+          reasons: { type: 'array', items: { type: 'string' } },
         },
-      },
-    });
-    const parsed = JSON.parse(interaction.output_text || '{}');
+        required: ['verdict', 'reasons'],
+      }
+    );
     res.json({ source: 'gemini', ...parsed });
-  } catch {
+  } catch (err) {
+    console.warn('[AI /scam-check] fallback:', err instanceof Error ? err.message : err);
     const verdict = redFlags.length >= 2 ? 'Likely scam' : redFlags.length === 1 ? 'Be careful' : 'Safe';
     res.json({
       source: 'mock',
@@ -392,15 +435,14 @@ aiRouter.post('/guide', async (req, res) => {
   }
 
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `User question (${language === 'te' ? 'respond in natural Telugu' : 'respond in clear English'}): ${query}\n\nApp context: ${contextSummary || 'JobzNext regional portal for AP & Telangana across 16 sectors.'}`,
-      system_instruction:
-        'You are JobzNext Guide, a helpful career assistant for job seekers in Andhra Pradesh and Telangana. Only reference real features of JobzNext (Jobs search, Walk-ins, Govt Jobs, Resume Builder, Daily Quiz, Scam Checker) and never invent specific unverified job listings or salaries.',
-      store: false,
-    });
-    res.json({ source: 'gemini', reply: interaction.output_text || 'Please explore our Jobs and Prepare sections.' });
-  } catch {
+    const reply = await generateGeminiText(
+      ai,
+      `User question (${language === 'te' ? 'respond in natural Telugu' : 'respond in clear English'}): ${query}\n\nApp context: ${contextSummary || 'JobzNext regional portal for AP & Telangana across 16 sectors.'}`,
+      'You are JobzNext Guide, a helpful career assistant for job seekers in Andhra Pradesh and Telangana. Only reference real features of JobzNext (Jobs search, Walk-ins, Govt Jobs, Resume Builder, Daily Quiz, Scam Checker) and never invent specific unverified job listings or salaries.'
+    );
+    res.json({ source: 'gemini', reply: reply || 'Please explore our Jobs and Prepare sections.' });
+  } catch (err) {
+    console.warn('[AI /guide] fallback:', err instanceof Error ? err.message : err);
     res.json({
       source: 'mock',
       reply:
@@ -422,13 +464,13 @@ aiRouter.post('/cover-note', async (req, res) => {
     return;
   }
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Write a concise, genuine 3-sentence cover note for ${jobTitle} at ${companyName}. Candidate skills: ${(skills || []).join(', ')}. Experience: ${experience || 'Fresher'}.`,
-      store: false,
-    });
-    res.json({ source: 'gemini', note: interaction.output_text || '' });
-  } catch {
+    const note = await generateGeminiText(
+      ai,
+      `Write a concise, genuine 3-sentence cover note for ${jobTitle} at ${companyName}. Candidate skills: ${(skills || []).join(', ')}. Experience: ${experience || 'Fresher'}.`
+    );
+    res.json({ source: 'gemini', note });
+  } catch (err) {
+    console.warn('[AI /cover-note] fallback:', err instanceof Error ? err.message : err);
     res.json({
       source: 'mock',
       note: `Dear ${companyName || 'Hiring Team'}, I am applying for ${jobTitle || 'this role'} and bring strong motivation and relevant skills.`,
@@ -456,41 +498,31 @@ aiRouter.post('/spoken-english', async (req, res) => {
   }
 
   try {
-    const inputPayload = audioBase64
+    const contents: ContentListUnion = audioBase64
       ? [
-          { type: 'audio' as const, mime_type: mimeType || 'audio/webm', data: audioBase64 },
+          { inlineData: { mimeType: mimeType || 'audio/webm', data: audioBase64 } },
           {
-            type: 'text' as const,
             text: `Transcribe and evaluate this spoken English practice answer for topic "${promptTopic || 'Introduce yourself'}". Give constructive feedback for an Indian job seeker.`,
           },
         ]
       : `Evaluate this spoken English transcript for topic "${promptTopic || 'Introduce yourself'}":\n"${transcript}"`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: inputPayload,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            transcript: { type: 'string' },
-            overallScore: { type: 'number' },
-            percentile: { type: 'number' },
-            fluency: { type: 'number' },
-            clarity: { type: 'number' },
-            grammar: { type: 'number' },
-            feedback: { type: 'string' },
-          },
-          required: ['transcript', 'overallScore', 'percentile', 'fluency', 'clarity', 'grammar', 'feedback'],
-        },
+    const parsed = await generateGeminiJson<Record<string, unknown>>(ai, contents, {
+      type: 'object',
+      properties: {
+        transcript: { type: 'string' },
+        overallScore: { type: 'number' },
+        percentile: { type: 'number' },
+        fluency: { type: 'number' },
+        clarity: { type: 'number' },
+        grammar: { type: 'number' },
+        feedback: { type: 'string' },
       },
+      required: ['transcript', 'overallScore', 'percentile', 'fluency', 'clarity', 'grammar', 'feedback'],
     });
-    const parsed = JSON.parse(interaction.output_text || '{}');
     res.json({ source: 'gemini', ...parsed });
-  } catch {
+  } catch (err) {
+    console.warn('[AI /spoken-english] fallback:', err instanceof Error ? err.message : err);
     res.json({
       source: 'mock',
       transcript: transcript || 'Audio processed in offline practice mode.',
@@ -515,13 +547,13 @@ aiRouter.post('/tell-me-about-yourself', async (req, res) => {
     return;
   }
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Create a natural, confident 60-second "Tell me about yourself" interview script for ${name || 'a candidate'} (${education || 'Graduate'}) targeting ${targetRole || 'Software / Operations'} with skills: ${(skills || []).join(', ')}.`,
-      store: false,
-    });
-    res.json({ source: 'gemini', script: interaction.output_text || '' });
-  } catch {
+    const script = await generateGeminiText(
+      ai,
+      `Create a natural, confident 60-second "Tell me about yourself" interview script for ${name || 'a candidate'} (${education || 'Graduate'}) targeting ${targetRole || 'Software / Operations'} with skills: ${(skills || []).join(', ')}.`
+    );
+    res.json({ source: 'gemini', script });
+  } catch (err) {
+    console.warn('[AI /tell-me-about-yourself] fallback:', err instanceof Error ? err.message : err);
     res.json({
       source: 'mock',
       script: `Hello, I am ${name || 'an aspiring professional'} focusing on ${targetRole || 'this role'} with strengths in ${(skills || ['communication']).join(', ')}.`,
@@ -562,31 +594,17 @@ aiRouter.post('/profile-assist', async (req, res) => {
     }
 
     if (task === 'suggest_skills') {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: prompt,
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: { skills: { type: 'array', items: { type: 'string' } } },
-            required: ['skills'],
-          },
-        },
+      const parsed = await generateGeminiJson<{ skills: string[] }>(ai, prompt, {
+        type: 'object',
+        properties: { skills: { type: 'array', items: { type: 'string' } } },
+        required: ['skills'],
       });
-      const parsed = JSON.parse(interaction.output_text || '{}');
       res.json({ source: 'gemini', ...parsed });
       return;
     }
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      store: false,
-    });
-    res.json({ source: 'gemini', text: (interaction.output_text || '').trim() });
+    const text = await generateGeminiText(ai, prompt);
+    res.json({ source: 'gemini', text });
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : 'AI service request failed',
@@ -820,32 +838,19 @@ aiRouter.post('/resume-enhance', async (req, res) => {
     }
 
     if (task === 'extract_keywords') {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: prompt,
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: { skills: { type: 'array', items: { type: 'string' } } },
-            required: ['skills'],
-          },
-        },
+      const parsed = await generateGeminiJson<{ skills: string[] }>(ai, prompt, {
+        type: 'object',
+        properties: { skills: { type: 'array', items: { type: 'string' } } },
+        required: ['skills'],
       });
-      const parsed = JSON.parse(interaction.output_text || '{}');
       res.json({ source: 'gemini', ...parsed });
       return;
     }
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      store: false,
-    });
-    res.json({ source: 'gemini', text: (interaction.output_text || '').trim() });
-  } catch {
+    const text = await generateGeminiText(ai, prompt);
+    res.json({ source: 'gemini', text });
+  } catch (err) {
+    console.warn('[AI /resume-enhance] fallback:', err instanceof Error ? err.message : err);
     const fallback = runHeuristicEnhance(String(task), input, ctx);
     if (fallback) {
       res.json(fallback);
@@ -866,9 +871,9 @@ aiRouter.post('/resume-ats', async (req, res) => {
 
   try {
     if (mode === 'tailor') {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: `You are an expert ATS resume writer. Tailor this candidate's resume for the target job "${jobTitle || 'Target Role'}".
+      const parsed = await generateGeminiJson<Record<string, unknown>>(
+        ai,
+        `You are an expert ATS resume writer. Tailor this candidate's resume for the target job "${jobTitle || 'Target Role'}".
 CRITICAL RULE: Never invent, fabricate, or add any work experience, education, or skills that are NOT in the candidate's genuine profile/resume below. Only rephrase and prioritize existing genuine facts.
 Job Description:
 ${String(jobDescription || '').slice(0, 3000)}
@@ -876,57 +881,68 @@ ${String(jobDescription || '').slice(0, 3000)}
 Candidate Profile & Resume:
 ${JSON.stringify({ resumeData, candidateProfile }).slice(0, 4000)}
 
-Return JSON with keys: "headline" (string), "summary" (string), "matchedSkills" (array of strings from candidate's real skills), "missingSkills" (array of strings), "atsScore" (number 0-100).`,
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              headline: { type: 'string' },
-              summary: { type: 'string' },
-              matchedSkills: { type: 'array', items: { type: 'string' } },
-              missingSkills: { type: 'array', items: { type: 'string' } },
-              atsScore: { type: 'number' },
+Return JSON with keys: "headline" (string), "summary" (string), "matchedSkills" (array of strings from candidate's real skills), "missingSkills" (array of strings), "atsScore" (number 0-100), "strengths" (array of strings), "improvements" (array of strings), "categoryScores" ({ "keywords": 0-100, "impact": 0-100, "completeness": 0-100, "formatting": 0-100 }).`,
+        {
+          type: 'object',
+          properties: {
+            headline: { type: 'string' },
+            summary: { type: 'string' },
+            matchedSkills: { type: 'array', items: { type: 'string' } },
+            missingSkills: { type: 'array', items: { type: 'string' } },
+            atsScore: { type: 'number' },
+            strengths: { type: 'array', items: { type: 'string' } },
+            improvements: { type: 'array', items: { type: 'string' } },
+            categoryScores: {
+              type: 'object',
+              properties: {
+                keywords: { type: 'number' },
+                impact: { type: 'number' },
+                completeness: { type: 'number' },
+                formatting: { type: 'number' },
+              },
+              required: ['keywords', 'impact', 'completeness', 'formatting'],
             },
-            required: ['headline', 'summary', 'matchedSkills', 'missingSkills', 'atsScore'],
           },
-        },
-      });
-      const parsed = JSON.parse(interaction.output_text || '{}');
+          required: ['headline', 'summary', 'matchedSkills', 'missingSkills', 'atsScore'],
+        }
+      );
       res.json({ source: 'gemini', ...parsed });
       return;
     }
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Analyze this resume for ATS compatibility${jobDescription ? ' against the provided job description' : ''}.
+    const parsed = await generateGeminiJson<Record<string, unknown>>(
+      ai,
+      `Analyze this resume for ATS compatibility${jobDescription ? ' against the provided job description' : ''}.
 Resume:
 ${JSON.stringify(resumeData).slice(0, 3500)}
 ${jobDescription ? `\nJob Description:\n${String(jobDescription).slice(0, 2500)}` : ''}
 
-Return JSON with keys: "atsScore" (number 0-100), "strengths" (array of strings), "improvements" (array of strings), "matchedKeywords" (array of strings), "missingKeywords" (array of strings).`,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            atsScore: { type: 'number' },
-            strengths: { type: 'array', items: { type: 'string' } },
-            improvements: { type: 'array', items: { type: 'string' } },
-            matchedKeywords: { type: 'array', items: { type: 'string' } },
-            missingKeywords: { type: 'array', items: { type: 'string' } },
+Return JSON with keys: "atsScore" (number 0-100), "categoryScores" ({ "keywords": 0-100, "impact": 0-100, "completeness": 0-100, "formatting": 0-100 }), "strengths" (array of strings), "improvements" (array of strings), "matchedKeywords" (array of strings), "missingKeywords" (array of strings).`,
+      {
+        type: 'object',
+        properties: {
+          atsScore: { type: 'number' },
+          categoryScores: {
+            type: 'object',
+            properties: {
+              keywords: { type: 'number' },
+              impact: { type: 'number' },
+              completeness: { type: 'number' },
+              formatting: { type: 'number' },
+            },
+            required: ['keywords', 'impact', 'completeness', 'formatting'],
           },
-          required: ['atsScore', 'strengths', 'improvements', 'matchedKeywords', 'missingKeywords'],
+          strengths: { type: 'array', items: { type: 'string' } },
+          improvements: { type: 'array', items: { type: 'string' } },
+          matchedKeywords: { type: 'array', items: { type: 'string' } },
+          missingKeywords: { type: 'array', items: { type: 'string' } },
         },
-      },
-    });
-    const parsed = JSON.parse(interaction.output_text || '{}');
+        required: ['atsScore', 'categoryScores', 'strengths', 'improvements', 'matchedKeywords', 'missingKeywords'],
+      }
+    );
     res.json({ source: 'gemini', ...parsed });
-  } catch {
+  } catch (err) {
+    console.warn('[AI /resume-ats] fallback:', err instanceof Error ? err.message : err);
     res.json(runHeuristicAts((resumeData || {}) as Record<string, unknown>, jobDescription, jobTitle, mode));
   }
 });
@@ -954,31 +970,26 @@ aiRouter.post('/cover-letter', async (req, res) => {
   }
 
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Write a crisp, formal 3-paragraph cover letter for "${role}" at "${company}" using ONLY genuine facts from this resume. Never invent companies or degrees.
+    const parsed = await generateGeminiJson<Record<string, unknown>>(
+      ai,
+      `Write a crisp, formal 3-paragraph cover letter for "${role}" at "${company}" using ONLY genuine facts from this resume. Never invent companies or degrees.
 Resume: ${JSON.stringify({ fullName: d.fullName, headline: d.headline, summary: d.summary, skills: d.skills, experience: d.experience }).slice(0, 3000)}
 Job Description: ${String(jobDescription || '').slice(0, 2000)}
 Return JSON with keys: "subject", "salutation", "body", "signOff".`,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            subject: { type: 'string' },
-            salutation: { type: 'string' },
-            body: { type: 'string' },
-            signOff: { type: 'string' },
-          },
-          required: ['subject', 'salutation', 'body', 'signOff'],
+      {
+        type: 'object',
+        properties: {
+          subject: { type: 'string' },
+          salutation: { type: 'string' },
+          body: { type: 'string' },
+          signOff: { type: 'string' },
         },
-      },
-    });
-    const parsed = JSON.parse(interaction.output_text || '{}');
+        required: ['subject', 'salutation', 'body', 'signOff'],
+      }
+    );
     res.json({ source: 'gemini', ...parsed });
-  } catch {
+  } catch (err) {
+    console.warn('[AI /cover-letter] fallback:', err instanceof Error ? err.message : err);
     res.json({
       source: 'heuristic',
       subject: `Application for ${role} — ${name}`,
