@@ -29,6 +29,9 @@ declare global {
   }
 }
 
+let initializedGisClientId: string | null = null;
+let activeCredentialHandler: ((response: { credential?: string }) => void) | null = null;
+
 export function GoogleSignInButton({
   roleChoice = 'jobseeker',
   portal = 'public',
@@ -77,26 +80,33 @@ export function GoogleSignInButton({
       if (!gis || !btnRef.current) return false;
 
       btnRef.current.innerHTML = '';
-      gis.initialize({
-        client_id: clientId,
-        auto_select: false,
-        callback: async (response) => {
-          if (!response.credential) {
-            onErrorRef.current('Google Sign-In did not return a credential.');
-            return;
-          }
-          try {
-            const user = await authService.loginWithGoogle(
-              response.credential,
-              roleRef.current,
-              portalRef.current
-            );
-            await onSuccessRef.current(user);
-          } catch (err) {
-            onErrorRef.current(err instanceof Error ? err.message : 'Google authentication failed.');
-          }
-        },
-      });
+      activeCredentialHandler = async (response) => {
+        if (!response.credential) {
+          onErrorRef.current('Google Sign-In did not return a credential.');
+          return;
+        }
+        try {
+          const user = await authService.loginWithGoogle(
+            response.credential,
+            roleRef.current,
+            portalRef.current
+          );
+          await onSuccessRef.current(user);
+        } catch (err) {
+          onErrorRef.current(err instanceof Error ? err.message : 'Google authentication failed.');
+        }
+      };
+
+      if (initializedGisClientId !== clientId) {
+        gis.initialize({
+          client_id: clientId,
+          auto_select: false,
+          callback: (response) => {
+            activeCredentialHandler?.(response);
+          },
+        });
+        initializedGisClientId = clientId;
+      }
 
       gis.renderButton(btnRef.current, {
         theme: 'outline',
