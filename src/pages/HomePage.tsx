@@ -580,7 +580,7 @@ export function HomePage() {
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.fresher')} onClick={() => navigate('/jobs?fresher=1')} /></span>
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.experienced')} onClick={() => navigate('/jobs?exp=1-3')} /></span>
-              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.tenthIti')} onClick={() => navigate('/jobs?sector=skilled-unskilled')} /></span>
+              <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.tenthIti')} onClick={() => navigate('/jobs?sector=it-software')} /></span>
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.womenReturning')} onClick={() => navigate('/jobs?women=1')} /></span>
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.wfh')} onClick={() => navigate('/jobs?wfh=1')} /></span>
               <span data-hero-chip className="inline-flex">

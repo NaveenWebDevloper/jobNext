@@ -1,5 +1,5 @@
 import React from 'react';
-import { Briefcase, MapPin, ShieldCheck, Wrench } from 'lucide-react';
+import { Briefcase, MapPin, ShieldCheck, TrendingUp } from 'lucide-react';
 
 export function HeroFloatingCardsIllustration() {
   return (
@@ -19,11 +19,11 @@ export function HeroFloatingCardsIllustration() {
         style={{ animationDelay: '0.9s' }}
       >
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-          <Wrench className="h-4 w-4" />
+          <TrendingUp className="h-4 w-4" />
         </div>
         <div className="text-left">
-          <p className="text-xs font-semibold text-[var(--text)]">ITI Electrician · ₹24,000/mo</p>
-          <p className="text-[11px] text-[var(--muted)]">Sri City, Tirupati</p>
+          <p className="text-xs font-semibold text-[var(--text)]">Data & Cloud Engineer · ₹9.2L</p>
+          <p className="text-[11px] text-[var(--muted)]">Visakhapatnam, AP</p>
         </div>
       </div>
 
