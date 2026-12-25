@@ -76,6 +76,9 @@ import { resizeImageFileToDataUrl } from '../../utils/imageResize';
 import { useApp } from '../../store/AppContext';
 import { NotificationPreferencesCard } from '../../components/NotificationPreferencesCard';
 import { StructuredJobDescription } from '../../components/StructuredJobDescription';
+import { GettingStartedChecklist } from '../../components/tour/GettingStartedChecklist';
+import { InfoTooltip } from '../../components/tour/Tooltip';
+import { useTour } from '../../components/tour/TourProvider';
 import {
   AlertBox,
   Avatar,
@@ -96,6 +99,7 @@ export { EmployerMessagesPage } from './EmployerMessagesPage';
 
 export function EmployerDashboardPage() {
   const { user, featureFlags } = useApp();
+  const { offerTourOnce } = useTour();
   const [company, setCompany] = useState<Company | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [apps, setApps] = useState<Application[]>([]);
@@ -121,6 +125,13 @@ export function EmployerDashboardPage() {
       setLoading(false);
     });
   }, [user?.companyId]);
+
+  useEffect(() => {
+    if (!loading && company?.verified) {
+      const t = setTimeout(() => offerTourOnce('tour_employer_start'), 900);
+      return () => clearTimeout(t);
+    }
+  }, [loading, company?.verified, offerTourOnce]);
 
   if (loading) return <Skeleton className="h-64" />;
 
@@ -157,6 +168,44 @@ export function EmployerDashboardPage() {
           <Link to="/employer/company" className="underline font-semibold">Upload GST/PAN in Company & Team →</Link>
         </AlertBox>
       )}
+
+      <GettingStartedChecklist
+        title="Hiring Quick-Start Checklist"
+        subtitle="Follow these steps to attract qualified candidates faster across AP & Telangana."
+        tourId="tour_employer_start"
+        steps={[
+          {
+            id: 'verify',
+            label: 'Company Profile & Admin Verification',
+            completed: Boolean(company?.verified),
+            to: '/employer/company',
+            ctaLabel: 'Check Status',
+          },
+          {
+            id: 'post',
+            label: 'Post Your First Job (with AI JD Helper)',
+            completed: jobs.length > 0,
+            to: '/employer/post-job',
+            ctaLabel: 'Post a Job',
+            coachMarkId: 'cm_postjob_ai',
+          },
+          {
+            id: 'pipeline',
+            label: 'Review Per-Job Candidate Pipeline',
+            completed: apps.some((a) => a.status !== 'applied'),
+            to: jobs[0] ? `/employer/candidates?jobId=${jobs[0].id}` : '/employer/candidates',
+            ctaLabel: 'Open Pipeline',
+            coachMarkId: 'cm_pipeline_funnel',
+          },
+          {
+            id: 'resdex',
+            label: 'Search Discoverable Talent in Resdex',
+            completed: false,
+            to: '/employer/find-candidates',
+            ctaLabel: 'Search Resdex',
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <StatCard label="Active Jobs" value={activeJobs.length} subtext={`${jobs.length} total posted`} />
@@ -215,12 +264,20 @@ export function EmployerDashboardPage() {
 
 export function EmployerPostJobPage() {
   const { user, showToast, featureFlags } = useApp();
+  const { triggerCoachMarkOnce } = useTour();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit');
   const cloneId = searchParams.get('clone');
 
   const [step, setStep] = useState(1);
+
+  useEffect(() => {
+    if (step === 2) {
+      const t = setTimeout(() => triggerCoachMarkOnce('cm_postjob_ai'), 500);
+      return () => clearTimeout(t);
+    }
+  }, [step, triggerCoachMarkOnce]);
   const [company, setCompany] = useState<Company | null>(null);
   const [title, setTitle] = useState('');
   const [titleTe, setTitleTe] = useState('');
@@ -466,6 +523,10 @@ export function EmployerPostJobPage() {
                 <span className="text-xs font-semibold flex items-center gap-1.5">
                   <MapPin className="h-3.5 w-3.5 text-[var(--primary)]" />
                   Exact Worksite Coordinates (Optional — inherits Company Office or District center if blank)
+                  <InfoTooltip
+                    label="Worksite GPS help"
+                    text="Candidates filtering by 'Near Me' GPS distance match worksite coordinates automatically."
+                  />
                 </span>
                 <Button
                   type="button"
@@ -498,7 +559,7 @@ export function EmployerPostJobPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold">Job Description</label>
-              <Button variant="soft" size="sm" onClick={handleAiGenerateJd} disabled={aiLoading}>
+              <Button data-tour="cm-postjob-ai" variant="soft" size="sm" onClick={handleAiGenerateJd} disabled={aiLoading}>
                 <Sparkles className="h-3.5 w-3.5" />
                 {aiLoading ? 'Drafting...' : 'AI Description Helper'}
               </Button>
@@ -999,8 +1060,14 @@ export function EmployerFindCandidatesPage() {
         <Card className="p-4 space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
             <div className="sm:col-span-2">
+              <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+                <span>Boolean Keywords / Skills</span>
+                <InfoTooltip
+                  label="Boolean search syntax"
+                  text='Use AND, OR, NOT and quotes — for example: "React" AND (Node OR TypeScript) NOT PHP.'
+                />
+              </div>
               <Input
-                label="Boolean Keywords / Skills"
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
                 placeholder='e.g. "React" AND (Node OR Java)'

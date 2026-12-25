@@ -103,6 +103,47 @@ userRouter.patch(
   })
 );
 
+const tourProgressSchema = z.object({
+  completedTours: z.array(z.string()).max(30).optional(),
+  dismissedCoachMarks: z.array(z.string()).max(50).optional(),
+  skippedAll: z.boolean().optional(),
+  checklistDismissed: z.boolean().optional(),
+});
+
+userRouter.patch(
+  '/me/tour-progress',
+  requireAuth,
+  validateBody(tourProgressSchema),
+  asyncHandler(async (req, res) => {
+    const existing = await userService.findById(req.auth!.userId);
+    const cur = ((existing as Record<string, unknown> | null)?.tourProgress as Record<string, unknown>) || {};
+    const body = req.body as z.infer<typeof tourProgressSchema>;
+    const merged = {
+      completedTours: Array.isArray(body.completedTours)
+        ? Array.from(new Set(body.completedTours))
+        : Array.isArray(cur.completedTours)
+          ? cur.completedTours
+          : [],
+      dismissedCoachMarks: Array.isArray(body.dismissedCoachMarks)
+        ? Array.from(new Set(body.dismissedCoachMarks))
+        : Array.isArray(cur.dismissedCoachMarks)
+          ? cur.dismissedCoachMarks
+          : [],
+      skippedAll: body.skippedAll !== undefined ? body.skippedAll : Boolean(cur.skippedAll),
+      checklistDismissed:
+        body.checklistDismissed !== undefined
+          ? body.checklistDismissed
+          : Boolean(cur.checklistDismissed),
+    };
+    const updated = await userService.updateUser(
+      req.auth!.userId,
+      { tourProgress: merged },
+      { id: req.auth!.userId, email: req.auth!.email, role: req.auth!.role }
+    );
+    res.json(updated);
+  })
+);
+
 // Admin User Management endpoints
 userRouter.get(
   '/',

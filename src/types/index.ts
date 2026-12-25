@@ -410,6 +410,13 @@ export interface CompanyStatusSummary {
   verificationDocs?: CompanyVerificationDoc[];
 }
 
+export interface TourProgress {
+  completedTours: string[];
+  dismissedCoachMarks: string[];
+  skippedAll?: boolean;
+  checklistDismissed?: boolean;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -431,6 +438,7 @@ export interface User {
   createdAt: string;
   consent: ConsentRecord;
   notificationPreferences?: NotificationPreferences;
+  tourProgress?: TourProgress;
   sessions: SessionInfo[];
   profile?: SeekerProfile;
   resumes?: ResumeFile[];

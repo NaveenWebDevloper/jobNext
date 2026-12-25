@@ -69,6 +69,10 @@ const UserSchema = new Schema(
       },
     },
     sessions: { type: [Schema.Types.Mixed], default: [] },
+    tourProgress: {
+      type: Schema.Types.Mixed,
+      default: { completedTours: [], dismissedCoachMarks: [], skippedAll: false },
+    },
     lastLoginAt: { type: String },
     createdAt: { type: String, default: () => new Date().toISOString() },
   },

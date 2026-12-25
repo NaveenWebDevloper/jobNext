@@ -32,10 +32,13 @@ import { candidateService } from '../../services/api';
 import { formatRelativePosted, formatSalaryInr } from '../../utils/domainLogic';
 import { useApp } from '../../store/AppContext';
 import { ActivityGauge } from '../../components/ActivityGauge';
+import { InfoTooltip } from '../../components/tour/Tooltip';
+import { useTour } from '../../components/tour/TourProvider';
 import { Avatar, Badge, Button, Card, ProgressBar, Skeleton } from '../../components/ui';
 
 export function ProfilePerformancePage() {
   const { user, browserNotifPermission, requestBrowserPermission, refreshSession, showToast } = useApp();
+  const { triggerCoachMarkOnce } = useTour();
   const [days, setDays] = useState<7 | 30 | 90>(7);
   const [data, setData] = useState<CandidatePerformanceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,6 +62,13 @@ export function ProfilePerformancePage() {
     document.title = 'Profile Performance — JobzNext';
     void load(days);
   }, [days, load]);
+
+  useEffect(() => {
+    if (!loading && data) {
+      const t = setTimeout(() => triggerCoachMarkOnce('cm_perf_gauge'), 800);
+      return () => clearTimeout(t);
+    }
+  }, [loading, data, triggerCoachMarkOnce]);
 
   const handleRefreshProfile = async () => {
     setRefreshing(true);
@@ -502,9 +512,15 @@ export function ProfilePerformancePage() {
         {/* Right Sidebar Column */}
         <div className="space-y-5 lg:col-span-4">
           {/* 1. Activity Level Semicircular Gauge + Tips */}
-          <Card className="p-5 space-y-5">
+          <Card data-tour="cm-perf-gauge" className="p-5 space-y-5">
             <div>
-              <h2 className="text-sm font-bold text-[var(--text)]">Activity level</h2>
+              <h2 className="text-sm font-bold text-[var(--text)] flex items-center gap-1.5">
+                Activity level
+                <InfoTooltip
+                  label="How activity level is calculated"
+                  text="Scored out of 100 across Profile & Resume (30), Search Activity (25), Login Streak (15), Searchability (15), and Inbox Replies (15)."
+                />
+              </h2>
               <div className="mt-3">
                 <ActivityGauge level={activity.level} score={activity.score} />
               </div>

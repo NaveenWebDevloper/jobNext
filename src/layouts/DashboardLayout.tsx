@@ -27,6 +27,7 @@ import { useApp } from '../store/AppContext';
 import { useI18n } from '../i18n';
 import { BrandLogo } from '../components/BrandLogo';
 import { NotificationBell } from '../components/NotificationBell';
+import { TourLauncherButton } from '../components/tour/TourLauncherButton';
 import { Avatar, Button } from '../components/ui';
 
 export function SeekerDashboardLayout() {
@@ -36,12 +37,12 @@ export function SeekerDashboardLayout() {
 
   const links = [
     { to: '/dashboard', label: 'Home', icon: Home, end: true },
-    { to: '/dashboard/performance', label: 'Profile Performance', icon: TrendingUp },
+    { to: '/dashboard/performance', label: 'Profile Performance', icon: TrendingUp, tourId: 'nav-performance' },
     { to: '/dashboard/applications', label: 'My Applications', icon: Briefcase },
     { to: '/dashboard/interviews', label: 'Interviews', icon: Calendar },
     { to: '/dashboard/saved', label: 'Saved Jobs', icon: Bookmark },
     { to: '/dashboard/alerts', label: 'Job Alerts', icon: Bell },
-    { to: '/dashboard/profile', label: 'Profile & Resume', icon: FileText },
+    { to: '/dashboard/profile', label: 'Profile & Resume', icon: FileText, tourId: 'nav-profile' },
     { to: '/dashboard/messages', label: 'Messages', icon: MessageSquare },
     { to: '/dashboard/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { to: '/dashboard/settings', label: 'Settings', icon: Settings },
@@ -70,10 +71,13 @@ export function SeekerDashboardLayout() {
               <Globe className="h-3.5 w-3.5 text-[var(--primary)]" />
               {lang === 'en' ? 'తెలుగు' : 'EN'}
             </button>
+            <TourLauncherButton tourId="tour_seeker_start" />
             <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-            <NotificationBell />
+            <div data-tour="notif-bell">
+              <NotificationBell />
+            </div>
             {user && <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />}
             <Button
               variant="ghost"
@@ -110,6 +114,7 @@ export function SeekerDashboardLayout() {
                     key={l.to}
                     to={l.to}
                     end={l.end}
+                    data-tour={'tourId' in l ? l.tourId : undefined}
                     className={({ isActive }) =>
                       `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                         isActive
@@ -148,14 +153,14 @@ export function EmployerLayout() {
     { to: '/employer', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/employer/post-job', label: 'Post a Job', icon: PlusCircle },
     { to: '/employer/jobs', label: 'My Jobs', icon: Briefcase },
-    { to: '/employer/candidates', label: 'Candidate Pipeline', icon: UserCheck },
-    { to: '/employer/find-candidates', label: 'Find Candidates', icon: Search },
-    { to: '/employer/interviews', label: 'Interviews & Drives', icon: Calendar },
+    { to: '/employer/candidates', label: 'Candidate Pipeline', icon: UserCheck, tourId: 'nav-pipeline' },
+    { to: '/employer/find-candidates', label: 'Find Candidates', icon: Search, tourId: 'nav-resdex' },
+    { to: '/employer/interviews', label: 'Interviews & Drives', icon: Calendar, tourId: 'nav-interviews' },
     { to: '/employer/messages', label: 'Messages', icon: MessageSquare },
     { to: '/employer/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     ...(featureFlags.paidPlans ? [{ to: '/employer/billing', label: 'Plans & Billing', icon: CreditCard }] : []),
     { to: '/employer/reports', label: 'Reports & Analytics', icon: BarChart3 },
-    { to: '/employer/company', label: 'Company & Team', icon: Building2 },
+    { to: '/employer/company', label: 'Company & Team', icon: Building2, tourId: 'nav-company' },
   ];
 
   return (
@@ -175,12 +180,13 @@ export function EmployerLayout() {
             <span className="hidden sm:inline-block text-xs font-semibold text-[var(--muted)]">Employer Portal</span>
           </div>
           <div className="flex items-center gap-2.5">
-            <Link to="/employer/post-job">
+            <Link to="/employer/post-job" data-tour="emp-post-job">
               <Button size="sm">
                 <PlusCircle className="h-3.5 w-3.5" />
                 Post a Job
               </Button>
             </Link>
+            <TourLauncherButton tourId="tour_employer_start" />
             <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -210,6 +216,7 @@ export function EmployerLayout() {
                     key={l.to}
                     to={l.to}
                     end={l.end}
+                    data-tour={'tourId' in l ? l.tourId : undefined}
                     className={({ isActive }) =>
                       `flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                         isActive

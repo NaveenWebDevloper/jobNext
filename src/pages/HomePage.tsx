@@ -52,6 +52,8 @@ import { Avatar, Badge, Button, Card, Chip, ProgressBar, Skeleton } from '../com
 import { Carousel } from '../components/ui/Carousel';
 import { CompanyCard, JobCard, SectorTile } from '../components/cards/DomainCards';
 import { PublicMotionItem } from '../components/PublicMotionItem';
+import { Tooltip } from '../components/tour/Tooltip';
+import { useTour } from '../components/tour/TourProvider';
 import {
   AbstractResumeIllustration,
   AbstractRoleIllustration,
@@ -132,6 +134,7 @@ function AnimatedCounter({ target }: { target: number }) {
 export function HomePage() {
   const { t, lang } = useI18n();
   const { user, featureFlags, liteMode, showToast, refreshSession } = useApp();
+  const { offerTourOnce } = useTour();
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion() ?? false;
   const heroRef = useRef<HTMLElement>(null);
@@ -163,6 +166,9 @@ export function HomePage() {
 
   useEffect(() => {
     document.title = 'JobzNext — Jobs in Andhra Pradesh & Telangana | తెలుగు ఉద్యోగాలు';
+    const tourTimer = setTimeout(() => {
+      offerTourOnce('tour_public_welcome');
+    }, 1200);
     let mounted = true;
     async function load() {
       setLoading(true);
@@ -202,6 +208,7 @@ export function HomePage() {
     load();
     return () => {
       mounted = false;
+      clearTimeout(tourTimer);
     };
   }, [user?.id, user?.role]);
 
@@ -500,6 +507,7 @@ export function HomePage() {
             {/* 3-Field Rounded Pill Search Bar */}
             <form
               data-hero-search
+              data-tour="hero-search"
               onSubmit={handleHeroSearch}
               className="mx-auto mt-7 flex max-w-3xl flex-col gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:flex-row sm:items-center sm:rounded-full"
             >
@@ -516,17 +524,18 @@ export function HomePage() {
                   whileFocus={prefersReducedMotion ? undefined : { scale: 1.01 }}
                   transition={{ duration: 0.18 }}
                 />
-                <button
-                  type="button"
-                  onClick={startVoiceSearch}
-                  aria-label="Voice search in Telugu or English"
-                  title="Voice Search"
-                  className={`rounded-full p-1.5 transition-colors cursor-pointer ${
-                    listening ? 'bg-red-100 text-red-600' : 'text-[var(--muted)] hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  <Mic className="h-4 w-4" />
-                </button>
+                <Tooltip content="Speak in Telugu or English to fill job search" placement="bottom">
+                  <button
+                    type="button"
+                    onClick={startVoiceSearch}
+                    aria-label="Voice search in Telugu or English"
+                    className={`rounded-full p-1.5 transition-colors cursor-pointer ${
+                      listening ? 'bg-red-100 text-red-600' : 'text-[var(--muted)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    <Mic className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </div>
 
               <div className="hidden h-6 w-px bg-[var(--border)] sm:block" />
@@ -577,7 +586,7 @@ export function HomePage() {
             </datalist>
 
             {/* Quick Filter Chips */}
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <div data-tour="hero-chips" className="mt-5 flex flex-wrap items-center justify-center gap-2">
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.fresher')} onClick={() => navigate('/jobs?fresher=1')} /></span>
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.experienced')} onClick={() => navigate('/jobs?exp=1-3')} /></span>
               <span data-hero-chip className="inline-flex"><Chip label={t('hero.chips.tenthIti')} onClick={() => navigate('/jobs?sector=it-software')} /></span>
@@ -598,7 +607,7 @@ export function HomePage() {
         <section className="py-10">
           <div className="mx-auto max-w-[1160px] px-4">
             <h2 className="mb-5 text-center text-sm font-bold text-[var(--muted)]">{t('quickActions.heading')}</h2>
-            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-3">
+            <div data-tour="quick-actions" className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-3">
               {quickActions.map((qa, index) => {
                 const Icon = qa.icon;
                 return (

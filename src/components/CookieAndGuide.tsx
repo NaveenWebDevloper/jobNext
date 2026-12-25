@@ -109,7 +109,7 @@ export function JobzNextGuideWidget() {
   };
 
   return (
-    <div className="no-print fixed bottom-[72px] right-3 z-40 md:bottom-5 md:right-5">
+    <div data-tour="guide-widget" className="no-print fixed bottom-[72px] right-3 z-40 md:bottom-5 md:right-5">
       {!open ? (
         <button
           type="button"

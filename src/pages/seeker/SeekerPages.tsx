@@ -38,6 +38,8 @@ import { computeJobMatch, computeProfileCompleteness, getCompanyAvatarMeta } fro
 import { useI18n } from '../../i18n';
 import { useApp } from '../../store/AppContext';
 import { NotificationPreferencesCard } from '../../components/NotificationPreferencesCard';
+import { GettingStartedChecklist } from '../../components/tour/GettingStartedChecklist';
+import { useTour } from '../../components/tour/TourProvider';
 import { VisibilityPrivacySection } from './profile/VisibilityPrivacySection';
 import {
   AlertBox,
@@ -56,6 +58,7 @@ import { JobCard, StatCard } from '../../components/cards/DomainCards';
 
 export function SeekerHomePage() {
   const { user, refreshSession, showToast } = useApp();
+  const { offerTourOnce } = useTour();
   const { coords, nearestDistrict, status: geoStatus, requestLocation, clearLocation } = useGeolocation();
   const [apps, setApps] = useState<Application[]>([]);
   const [recJobs, setRecJobs] = useState<(Job & { matchScore?: number; distanceKm?: number; matchReasons?: string[] })[]>([]);
@@ -88,6 +91,13 @@ export function SeekerHomePage() {
       setLoading(false);
     });
   }, [user, coords?.lat, coords?.lng]);
+
+  useEffect(() => {
+    if (!loading && user) {
+      const t = setTimeout(() => offerTourOnce('tour_seeker_start'), 900);
+      return () => clearTimeout(t);
+    }
+  }, [loading, user, offerTourOnce]);
 
   const completeness = computeProfileCompleteness(user);
 
@@ -135,7 +145,46 @@ export function SeekerHomePage() {
         <StatCard label="Referral Points" value="150" subtext="Invite friends to earn XP" />
       </div>
 
-      <Card className="p-5">
+      <GettingStartedChecklist
+        title="Get Started on JobzNext"
+        subtitle="Complete these steps to boost your recruiter search visibility and interview calls."
+        tourId="tour_seeker_start"
+        steps={[
+          {
+            id: 'profile',
+            label: `Complete Profile (${completeness.percent}% / 75%+)`,
+            completed: completeness.percent >= 75,
+            to: '/dashboard/profile',
+            ctaLabel: 'Fill Profile',
+            coachMarkId: 'cm_profile_privacy',
+          },
+          {
+            id: 'resume',
+            label: 'Upload or Build ATS Resume',
+            completed: Boolean(user?.resumes && user.resumes.length > 0),
+            to: '/dashboard/profile?tab=resume',
+            ctaLabel: 'Open Builder',
+            coachMarkId: 'cm_profile_ats',
+          },
+          {
+            id: 'alerts',
+            label: 'Check Activity & Refresh Profile',
+            completed: Boolean(perf && perf.activity.score >= 50),
+            to: '/dashboard/performance',
+            ctaLabel: 'View Score',
+            coachMarkId: 'cm_perf_gauge',
+          },
+          {
+            id: 'apply',
+            label: 'Apply to Your First Job',
+            completed: apps.length > 0,
+            to: '/jobs',
+            ctaLabel: 'Browse Jobs',
+          },
+        ]}
+      />
+
+      <Card data-tour="seeker-completeness" className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-[var(--text)]">Profile Completeness ({completeness.percent}%)</h2>
@@ -245,7 +294,7 @@ export function SeekerHomePage() {
         );
       })()}
 
-      <div>
+      <div data-tour="seeker-recs">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-[var(--text)]">Recommended Jobs For You</h2>

@@ -36,6 +36,8 @@ import {
 } from '../../services/api';
 import { formatRelativePosted, formatSalaryInr } from '../../utils/domainLogic';
 import { useApp } from '../../store/AppContext';
+import { InfoTooltip } from '../../components/tour/Tooltip';
+import { useTour } from '../../components/tour/TourProvider';
 import {
   Avatar,
   Badge,
@@ -154,7 +156,13 @@ function CandidateInspectorContent({
 
         {/* 1-5 Star Rating */}
         <div className="flex flex-col items-end gap-1">
-          <span className="text-[11px] font-semibold text-[var(--muted)]">Recruiter Rating</span>
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--muted)]">
+            Recruiter Rating
+            <InfoTooltip
+              label="Recruiter Rating help"
+              text="Private 1–5 star rating visible only to your hiring team for sorting top applicants."
+            />
+          </span>
           <div className="flex items-center gap-1">
             {[1, 2, 3, 4, 5].map((star) => (
               <button
@@ -423,6 +431,7 @@ function CandidateInspectorContent({
 
 export function EmployerCandidatePipelinePage() {
   const { user, showToast } = useApp();
+  const { triggerCoachMarkOnce } = useTour();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -471,6 +480,13 @@ export function EmployerCandidatePipelinePage() {
     setStageTab('all');
     void loadPipeline();
   }, [loadPipeline]);
+
+  useEffect(() => {
+    if (!loading && urlJobId && pipeline) {
+      const t = setTimeout(() => triggerCoachMarkOnce('cm_pipeline_funnel'), 700);
+      return () => clearTimeout(t);
+    }
+  }, [loading, urlJobId, pipeline, triggerCoachMarkOnce]);
 
   const jobsSummary = pipeline?.jobsSummary || [];
   const selectedJob: JobPipelineSummary | null = useMemo(() => {
@@ -874,7 +890,7 @@ export function EmployerCandidatePipelinePage() {
 
       {/* Per-Job Engagement Funnel Card */}
       {selectedJob && (
-        <Card className="p-5 space-y-4">
+        <Card data-tour="cm-pipeline-funnel" className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">

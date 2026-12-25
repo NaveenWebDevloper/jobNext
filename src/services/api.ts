@@ -226,6 +226,13 @@ export const authService = {
     setAuthToken(res.token);
     return res.user;
   },
+
+  async updateTourProgress(patch: Partial<import('../types').TourProgress>): Promise<User> {
+    return apiRequest('/users/me/tour-progress', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
 };
 
 let facetsCache: { promise: Promise<{ sectorCounts: Record<string, number>; districtCounts: Record<string, number> }>; at: number } | null = null;

@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-route
 import { I18nProvider } from './i18n';
 import { AppProvider } from './store/AppContext';
 import { ToastContainer, Skeleton } from './components/ui';
+import { TourProvider } from './components/tour/TourProvider';
 import { RoleGuard } from './components/RouteGuards';
 import { PublicLayout } from './layouts/PublicLayout';
 import { EmployerLayout, SeekerDashboardLayout } from './layouts/DashboardLayout';
@@ -129,6 +130,7 @@ export default function App() {
     <AppErrorBoundary>
       <I18nProvider>
         <AppProvider>
+          <TourProvider>
           <BrowserRouter>
             <SpaNavigator />
             <Suspense fallback={<RouteFallback />}>
@@ -408,6 +410,7 @@ export default function App() {
           </Suspense>
           <ToastContainer />
         </BrowserRouter>
+        </TourProvider>
       </AppProvider>
     </I18nProvider>
     </AppErrorBoundary>

@@ -12,6 +12,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
+import { useTour } from '../../components/tour/TourProvider';
 import { AlertBox, Skeleton } from '../../components/ui';
 import { ProfileOverviewCard } from './profile/ProfileOverviewCard';
 import { PersonalInfoSection } from './profile/PersonalInfoSection';
@@ -49,6 +50,7 @@ const PROFILE_SECTIONS: { id: ProfileSectionId; label: string; icon: React.Compo
 
 export function ProfileResumePage() {
   const { user, authLoading } = useApp();
+  const { triggerCoachMarkOnce } = useTour();
   const [searchParams] = useSearchParams();
 
   const initialTab = searchParams.get('tab');
@@ -66,6 +68,13 @@ export function ProfileResumePage() {
   useEffect(() => {
     document.title = 'Profile, Resume Builder & Document Vault — JobzNext';
   }, []);
+
+  useEffect(() => {
+    if (!authLoading && user && tab === 'profile') {
+      const t = setTimeout(() => triggerCoachMarkOnce('cm_profile_ats'), 700);
+      return () => clearTimeout(t);
+    }
+  }, [authLoading, user, tab, triggerCoachMarkOnce]);
 
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
@@ -123,6 +132,7 @@ export function ProfileResumePage() {
             <button
               key={t.id}
               type="button"
+              data-tour={t.id === 'resume' ? 'cm-profile-ats' : undefined}
               onClick={() => setTab(t.id as PrimaryTab)}
               className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 tab === t.id ? 'bg-[var(--primary)] text-white' : 'text-[var(--muted)] hover:text-[var(--text)]'
@@ -156,6 +166,7 @@ export function ProfileResumePage() {
                 <button
                   key={sec.id}
                   type="button"
+                  data-tour={sec.id === 'privacy' ? 'cm-profile-privacy' : undefined}
                   onClick={() => switchSection(sec.id)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                     isActive

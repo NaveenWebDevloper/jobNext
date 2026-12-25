@@ -1111,6 +1111,23 @@ test('8. Notifications & Email Hub: Registration, Apply, Status Update, Preferen
     token: seekerData.token,
   });
   assert.equal(delNotifRes.status, 200);
+
+  // Tour progress & coach-mark persistence check
+  const tourRes = await api('/api/v1/users/me/tour-progress', {
+    method: 'PATCH',
+    token: seekerData.token,
+    body: {
+      completedTours: ['tour_seeker_start'],
+      dismissedCoachMarks: ['cm_profile_ats'],
+      checklistDismissed: false,
+    },
+  });
+  assert.equal(tourRes.status, 200);
+  const tourUser = tourRes.data as {
+    tourProgress?: { completedTours: string[]; dismissedCoachMarks: string[] };
+  };
+  assert.deepEqual(tourUser.tourProgress?.completedTours, ['tour_seeker_start']);
+  assert.deepEqual(tourUser.tourProgress?.dismissedCoachMarks, ['cm_profile_ats']);
 });
 
 test('9. Job Seeker Profile Performance: Fresh Account Baseline, Search Appearances, Activity Level, Refresh & Share Interest', async () => {

@@ -22,6 +22,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { BrandLogo } from '../components/BrandLogo';
 import { NotificationBell } from '../components/NotificationBell';
+import { TourLauncherButton } from '../components/tour/TourLauncherButton';
 import { getPostLoginRoute } from '../components/RouteGuards';
 import { Avatar, Button } from '../components/ui';
 import { CookieBanner, JobzNextGuideWidget } from '../components/CookieAndGuide';
@@ -177,6 +178,7 @@ export function PublicLayout() {
             {/* Language Switch */}
             <button
               type="button"
+              data-tour="header-lang"
               onClick={toggleLang}
               aria-label="Switch language between English and Telugu"
               className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--text)] hover:border-[var(--primary)] whitespace-nowrap shrink-0 cursor-pointer sm:gap-1.5 sm:px-3 sm:py-1.5"
@@ -184,6 +186,8 @@ export function PublicLayout() {
               <Globe className="h-3.5 w-3.5 text-[var(--primary)]" />
               <span>{lang === 'en' ? 'తెలుగు' : 'EN'}</span>
             </button>
+
+            <TourLauncherButton tourId="tour_public_welcome" />
 
             {/* Theme Toggle */}
             <button
