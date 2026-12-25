@@ -8,11 +8,12 @@ import { seedIfEmpty } from '../core/seed';
 import { openApiSpec } from '../docs/openapi';
 import { ApplicationModel, JobAlertModel } from '../modules/applications/application.model';
 import { OtpCodeModel, RefreshTokenModel } from '../modules/auth/refreshToken.model';
+import { AuditLogModel } from '../modules/audit/audit.model';
 import { EmployerSubscriptionModel, SubscriptionPlanModel, TransactionModel } from '../modules/billing/billing.model';
 import { PromoBannerModel } from '../modules/cms/cms.model';
 import { InterviewModel } from '../modules/interviews/interview.model';
 import { JobModel } from '../modules/jobs/job.model';
-import { NotificationModel } from '../modules/messaging/messaging.model';
+import { MessageThreadModel, NotificationModel } from '../modules/messaging/messaging.model';
 import { EmailLogModel } from '../modules/notifications/emailLog.model';
 import { CompanyModel } from '../modules/companies/company.model';
 import { RecruiterFolderModel, CandidateViewLogModel } from '../modules/recruiter/recruiter.model';
@@ -62,6 +63,93 @@ async function api(
   return { status: res.status, headers: res.headers, data };
 }
 
+let cachedTestSeeker: { user: { id: string; resumes?: { id: string }[] }; token: string } | null = null;
+let cachedTestEmployer: { user: { id: string; companyId: string }; token: string } | null = null;
+
+async function testActorLogin(role: 'jobseeker' | 'employer' | 'admin', adminSubRole = 'super_admin') {
+  if (role === 'admin') {
+    return api('/api/v1/auth/demo-login', {
+      method: 'POST',
+      body: { role: 'admin', adminSubRole },
+    });
+  }
+  if (role === 'jobseeker') {
+    if (!cachedTestSeeker) {
+      const email = `ephem.seeker.${Date.now()}@jobznext.test`;
+      cleanupIds.userEmails.push(email);
+      const reg = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          name: 'Ephemeral Test Seeker',
+          email,
+          phone: '+919988776655',
+          password: 'Password@123',
+          role: 'jobseeker',
+        },
+      });
+      const regData = reg.data as { user: { id: string }; token: string };
+      cleanupIds.userIds.push(regData.user.id);
+      await api('/api/v1/candidate/profile/section', {
+        method: 'PATCH',
+        token: regData.token,
+        body: {
+          profilePatch: {
+            headline: 'React & TypeScript Full Stack Developer',
+            currentDistrict: 'Hyderabad',
+            languages: ['Telugu', 'English'],
+            skills: [
+              { name: 'React', level: 'intermediate', verified: false },
+              { name: 'TypeScript', level: 'intermediate', verified: false },
+              { name: 'Telugu', level: 'expert', verified: false },
+            ],
+          },
+        },
+      });
+      const resSave = await api('/api/v1/resumes/save', {
+        method: 'POST',
+        token: regData.token,
+        body: {
+          name: 'Ephemeral_CV.pdf',
+          templateId: 'modern-blue',
+          isDefault: true,
+          data: {
+            fullName: 'Ephemeral Test Seeker',
+            email,
+            phone: '+919988776655',
+            headline: 'React & TypeScript Developer',
+            skills: ['React', 'TypeScript'],
+          },
+        },
+      });
+      const savedResume = (resSave.data as { id?: string }) || {};
+      cachedTestSeeker = {
+        user: { id: regData.user.id, resumes: savedResume.id ? [{ id: savedResume.id }] : [] },
+        token: regData.token,
+      };
+    }
+    return { status: 200, headers: new Headers(), data: cachedTestSeeker };
+  }
+  if (!cachedTestEmployer) {
+    const email = `ephem.employer.${Date.now()}@jobznext.test`;
+    cleanupIds.userEmails.push(email);
+    const reg = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        name: 'Ephemeral Test Employer',
+        email,
+        password: 'Password@123',
+        role: 'employer',
+        companyName: 'Ephemeral Test Tech Pvt Ltd',
+      },
+    });
+    const regData = reg.data as { user: { id: string; companyId: string }; token: string };
+    cleanupIds.userIds.push(regData.user.id);
+    if (regData.user.companyId) cleanupIds.companyIds.push(regData.user.companyId);
+    cachedTestEmployer = regData;
+  }
+  return { status: 200, headers: new Headers(), data: cachedTestEmployer };
+}
+
 before(async () => {
   await connectDb();
   await seedIfEmpty();
@@ -90,7 +178,21 @@ after(async () => {
     cleanupIds.bannerIds.length ? PromoBannerModel.deleteMany({ id: { $in: cleanupIds.bannerIds } }) : Promise.resolve(),
     cleanupIds.ticketIds.length ? SupportTicketModel.deleteMany({ id: { $in: cleanupIds.ticketIds } }) : Promise.resolve(),
     OtpCodeModel.deleteMany({ target: '+919999988888' }),
-    EmployerSubscriptionModel.deleteMany({ planId: { $in: cleanupIds.planIds } }),
+    EmployerSubscriptionModel.deleteMany({
+      $or: [
+        { planId: { $in: cleanupIds.planIds } },
+        { companyId: { $in: cleanupIds.companyIds } },
+      ],
+    }),
+    TransactionModel.deleteMany({ companyId: { $in: cleanupIds.companyIds } }),
+    MessageThreadModel.deleteMany({ seekerId: { $in: cleanupIds.userIds } }),
+    CandidateViewLogModel.deleteMany({
+      $or: [
+        { candidateId: { $in: cleanupIds.userIds } },
+        { companyId: { $in: cleanupIds.companyIds } },
+      ],
+    }),
+    AuditLogModel.deleteMany({ actorId: { $in: cleanupIds.userIds } }),
   ]);
 
   server?.closeAllConnections?.();
@@ -202,10 +304,7 @@ test('2. Auth: Register, Login, Refresh Token Rotation & Reuse Detection, OTP, M
 });
 
 test('3. Candidate Profile, Document Vault & Multipart PDF/DOCX Resume Endpoints', async () => {
-  const demoSeeker = await api('/api/v1/auth/demo-login', {
-    method: 'POST',
-    body: { role: 'jobseeker' },
-  });
+  const demoSeeker = await testActorLogin('jobseeker');
   assert.equal(demoSeeker.status, 200);
   const seekerToken = (demoSeeker.data as { token: string }).token;
 
@@ -254,7 +353,7 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
   const empEmail = `emp.test4.${Date.now()}@jobznext.test`;
   cleanupIds.userEmails.push(empEmail);
   const [seekerLogin, empReg, adminLogin] = await Promise.all([
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
+    testActorLogin('jobseeker'),
     api('/api/v1/auth/register', {
       method: 'POST',
       body: {
@@ -265,7 +364,7 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
         companyName: 'Test4 Tech Pvt Ltd',
       },
     }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+    testActorLogin('admin', 'super_admin'),
   ]);
   const seekerToken = (seekerLogin.data as { token: string }).token;
   const seekerUser = (seekerLogin.data as { user: { id: string } }).user;
@@ -676,8 +775,8 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
 
 test('5. Subscriptions, Razorpay Create-Order / Verify / Idempotent Webhook, CMS, Masters, Messaging, Support, AI', async () => {
   const [empLogin, adminLogin] = await Promise.all([
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+    testActorLogin('employer'),
+    testActorLogin('admin', 'super_admin'),
   ]);
   const empToken = (empLogin.data as { token: string }).token;
   const empUser = (empLogin.data as { user: { companyId: string } }).user;
@@ -917,10 +1016,7 @@ test('8. Notifications & Email Hub: Registration, Apply, Status Update, Preferen
     )
   );
 
-  const adminLogin8 = await api('/api/v1/auth/demo-login', {
-    method: 'POST',
-    body: { role: 'admin', adminSubRole: 'super_admin' },
-  });
+  const adminLogin8 = await testActorLogin('admin', 'super_admin');
   const adminToken8 = (adminLogin8.data as { token: string }).token;
   await api(`/api/v1/companies/${empData.user.companyId}/verify`, {
     method: 'POST',
@@ -1048,9 +1144,9 @@ test('9. Job Seeker Profile Performance: Fresh Account Baseline, Search Appearan
   }
 
   const [seekerLogin, empLogin, adminLogin] = await Promise.all([
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+    testActorLogin('jobseeker'),
+    testActorLogin('employer'),
+    testActorLogin('admin', 'super_admin'),
   ]);
   const seekerToken = (seekerLogin.data as { token: string }).token;
   const seekerUser = (seekerLogin.data as { user: { id: string } }).user;
@@ -1129,9 +1225,9 @@ test('10. Free-for-All Mode: paidPlans=false in public-config & bypasses 0-credi
   assert.equal(pubFlags?.paidPlans, false);
 
   const [empLogin, seekerLogin, adminLogin] = await Promise.all([
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+    testActorLogin('employer'),
+    testActorLogin('jobseeker'),
+    testActorLogin('admin', 'super_admin'),
   ]);
   const empToken = (empLogin.data as { token: string }).token;
   const empCompanyId = (empLogin.data as { user: { companyId: string } }).user.companyId;
@@ -1192,9 +1288,9 @@ test('10. Free-for-All Mode: paidPlans=false in public-config & bypasses 0-credi
 
 test('11. Per-Job Candidate Pipeline: Views, Bookmarks, Enriched Details, Rating/Notes & Bulk Status', async () => {
   const [seekerLogin, empLogin, adminLogin] = await Promise.all([
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
-    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+    testActorLogin('jobseeker'),
+    testActorLogin('employer'),
+    testActorLogin('admin', 'super_admin'),
   ]);
   const seekerToken = (seekerLogin.data as { token: string }).token;
   const empToken = (empLogin.data as { token: string }).token;

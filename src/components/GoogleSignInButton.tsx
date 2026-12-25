@@ -4,6 +4,8 @@ import type { User } from '../types';
 
 declare global {
   interface Window {
+    __jobznextGsiClientId?: string;
+    __jobznextGsiHandler?: ((response: { credential?: string }) => void) | null;
     google?: {
       accounts?: {
         id?: {
@@ -11,6 +13,8 @@ declare global {
             client_id: string;
             callback: (response: { credential?: string }) => void;
             auto_select?: boolean;
+            ux_mode?: 'popup' | 'redirect';
+            itp_support?: boolean;
           }) => void;
           renderButton: (
             parent: HTMLElement,
@@ -28,9 +32,6 @@ declare global {
     };
   }
 }
-
-let initializedGisClientId: string | null = null;
-let activeCredentialHandler: ((response: { credential?: string }) => void) | null = null;
 
 export function GoogleSignInButton({
   roleChoice = 'jobseeker',
@@ -74,13 +75,15 @@ export function GoogleSignInButton({
 
   useEffect(() => {
     if (!clientId || !btnRef.current) return;
+    let cancelled = false;
 
     const initGis = () => {
+      if (cancelled) return true;
       const gis = window.google?.accounts?.id;
-      if (!gis || !btnRef.current) return false;
+      const el = btnRef.current;
+      if (!gis || !el) return false;
 
-      btnRef.current.innerHTML = '';
-      activeCredentialHandler = async (response) => {
+      window.__jobznextGsiHandler = async (response) => {
         if (!response.credential) {
           onErrorRef.current('Google Sign-In did not return a credential.');
           return;
@@ -97,18 +100,21 @@ export function GoogleSignInButton({
         }
       };
 
-      if (initializedGisClientId !== clientId) {
+      if (window.__jobznextGsiClientId !== clientId) {
+        window.__jobznextGsiClientId = clientId;
         gis.initialize({
           client_id: clientId,
           auto_select: false,
+          ux_mode: 'popup',
+          itp_support: true,
           callback: (response) => {
-            activeCredentialHandler?.(response);
+            window.__jobznextGsiHandler?.(response);
           },
         });
-        initializedGisClientId = clientId;
       }
 
-      gis.renderButton(btnRef.current, {
+      el.innerHTML = '';
+      gis.renderButton(el, {
         theme: 'outline',
         size: 'large',
         text,
@@ -122,8 +128,15 @@ export function GoogleSignInButton({
       const timer = setInterval(() => {
         if (initGis()) clearInterval(timer);
       }, 250);
-      return () => clearInterval(timer);
+      return () => {
+        cancelled = true;
+        clearInterval(timer);
+      };
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [clientId, text]);
 
   if (!configLoaded) {

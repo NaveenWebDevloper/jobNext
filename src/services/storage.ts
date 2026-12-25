@@ -23,28 +23,8 @@ import type {
   WalkInEvent,
 } from '../types';
 import {
-  DEFAULT_BANNERS,
   DEFAULT_CMS_SECTIONS,
   DEFAULT_FEATURE_FLAGS,
-  SEED_ALERTS,
-  SEED_AUDIT_LOGS,
-  SEED_BLACKLIST,
-  SEED_BLOGS,
-  SEED_CONTESTS_SESSIONS,
-  SEED_CRM_LEADS,
-  SEED_INTERVIEW_EXPERIENCES,
-  SEED_NOTIFICATIONS,
-  SEED_QUIZZES,
-  SEED_REVIEWS,
-  SEED_THREADS,
-  SEED_TICKETS,
-  SEED_TRANSACTIONS,
-  SEED_USERS,
-  generateCompanies,
-  generateGovtNotifications,
-  generateJobs,
-  generateSeedApplications,
-  generateWalkIns,
 } from '../data/seedData';
 
 export interface JobzNextDatabase {
@@ -78,36 +58,30 @@ export interface JobzNextDatabase {
 const DB_KEY = 'jobznext_db_v1';
 
 export function buildSeedDb(): JobzNextDatabase {
-  const companies = generateCompanies();
-  const jobs = generateJobs(companies);
-  const walkIns = generateWalkIns(companies);
-  const govtNotifications = generateGovtNotifications();
-  const applications = generateSeedApplications();
-
   return {
     version: 1,
-    users: SEED_USERS,
-    companies,
-    jobs,
-    applications,
-    alerts: SEED_ALERTS,
-    notifications: SEED_NOTIFICATIONS,
-    threads: SEED_THREADS,
-    walkIns,
-    govtNotifications,
-    blogs: SEED_BLOGS,
-    quizzes: SEED_QUIZZES,
-    contestsSessions: SEED_CONTESTS_SESSIONS,
-    reviews: SEED_REVIEWS,
-    interviewExperiences: SEED_INTERVIEW_EXPERIENCES,
+    users: [],
+    companies: [],
+    jobs: [],
+    applications: [],
+    alerts: [],
+    notifications: [],
+    threads: [],
+    walkIns: [],
+    govtNotifications: [],
+    blogs: [],
+    quizzes: [],
+    contestsSessions: [],
+    reviews: [],
+    interviewExperiences: [],
     cmsSections: DEFAULT_CMS_SECTIONS,
-    banners: DEFAULT_BANNERS,
+    banners: [],
     featureFlags: DEFAULT_FEATURE_FLAGS,
-    tickets: SEED_TICKETS,
-    transactions: SEED_TRANSACTIONS,
-    crmLeads: SEED_CRM_LEADS,
-    blacklist: SEED_BLACKLIST,
-    auditLogs: SEED_AUDIT_LOGS,
+    tickets: [],
+    transactions: [],
+    crmLeads: [],
+    blacklist: [],
+    auditLogs: [],
     currentUserId: null,
     impersonatingFromAdminId: null,
   };
@@ -126,12 +100,6 @@ export function loadDb(): JobzNextDatabase {
       const seed = buildSeedDb();
       saveDb(seed);
       return seed;
-    }
-    const existingIds = new Set((parsed.users || []).map((u) => u.id));
-    const missingSeedUsers = SEED_USERS.filter((su) => !existingIds.has(su.id));
-    if (missingSeedUsers.length > 0) {
-      parsed.users = [...(parsed.users || []), ...missingSeedUsers];
-      saveDb(parsed);
     }
     return parsed;
   } catch {

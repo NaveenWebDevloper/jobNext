@@ -31,6 +31,10 @@ import { userRouter } from './modules/users/user.routes';
 export const app = express();
 
 app.set('trust proxy', 1);
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '4mb' }));
 app.use(cookieParser());
