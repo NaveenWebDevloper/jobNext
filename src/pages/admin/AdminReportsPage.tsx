@@ -15,7 +15,7 @@ import { Button, Card, Select, Skeleton } from '../../components/ui';
 import { StatCard } from '../../components/cards/DomainCards';
 
 export function AdminReportsPage() {
-  const { showToast } = useApp();
+  const { showToast, featureFlags } = useApp();
   const [days, setDays] = useState(30);
   const [report, setReport] = useState<Awaited<ReturnType<typeof adminService.getReports>> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,7 +60,7 @@ export function AdminReportsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-[#275df5]" /> Platform Reports & Analytics
+            <BarChart3 className="h-5 w-5 text-[#0052CC]" /> Platform Reports & Analytics
           </h1>
           <p className="text-xs text-[var(--muted)]">Revenue, GST, District Hiring Density, Funnel & Support SLAs</p>
         </div>
@@ -77,10 +77,14 @@ export function AdminReportsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <StatCard label="Paid Revenue" value={`₹${report.revenueSummary.paidTotalInr.toLocaleString('en-IN')}`} subtext={`${report.revenueSummary.paidCount} transactions`} />
-        <StatCard label="GST Collected" value={`₹${report.revenueSummary.gstCollectedInr.toLocaleString('en-IN')}`} subtext="CGST + SGST + IGST" />
-        <StatCard label="Refunds / Credit Notes" value={`₹${report.revenueSummary.refundedTotalInr.toLocaleString('en-IN')}`} subtext={`${report.revenueSummary.refundedCount} cases`} />
+      <div className={`grid grid-cols-2 gap-4 ${featureFlags.paidPlans ? 'sm:grid-cols-4' : 'sm:grid-cols-1'}`}>
+        {featureFlags.paidPlans && (
+          <>
+            <StatCard label="Paid Revenue" value={`₹${report.revenueSummary.paidTotalInr.toLocaleString('en-IN')}`} subtext={`${report.revenueSummary.paidCount} transactions`} />
+            <StatCard label="GST Collected" value={`₹${report.revenueSummary.gstCollectedInr.toLocaleString('en-IN')}`} subtext="CGST + SGST + IGST" />
+            <StatCard label="Refunds / Credit Notes" value={`₹${report.revenueSummary.refundedTotalInr.toLocaleString('en-IN')}`} subtext={`${report.revenueSummary.refundedCount} cases`} />
+          </>
+        )}
         <StatCard label="Support & Fraud" value={report.supportSummary.total} subtext={`${report.supportSummary.open} open · ${report.supportSummary.fraudReports} fraud`} />
       </div>
 
@@ -94,7 +98,7 @@ export function AdminReportsPage() {
                 <XAxis dataKey="district" tick={{ fontSize: 10 }} />
                 <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="jobs" fill="#275df5" name="Jobs" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="jobs" fill="#0052CC" name="Jobs" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="seekers" fill="#10b981" name="Seekers" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -110,7 +114,7 @@ export function AdminReportsPage() {
                 <XAxis dataKey="stage" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#275df5" name="Applications" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" fill="#0052CC" name="Applications" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

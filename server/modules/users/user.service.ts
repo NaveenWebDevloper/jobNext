@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { CompanyModel } from '../companies/company.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { UserModel } from './user.model';
 
 function stripInternal<T extends Record<string, unknown>>(doc: T) {
@@ -141,6 +143,21 @@ export const userService = {
       afterSummary: `email=${data.email}`,
     });
 
+    await notificationService.notifyUsers({
+      userIds: [id],
+      eventKey: 'auth.admin_created_user',
+      category: 'security',
+      type: 'system',
+      soundCue: 'success',
+      title: 'Your JobzNext Account Has Been Created',
+      body: `Welcome ${data.name}! Your ${data.role} account is ready.`,
+      link: '/login',
+      email:
+        data.role === 'employer' || data.role === 'agency'
+          ? emailTemplates.welcomeEmployer(data.name)
+          : emailTemplates.welcomeSeeker(data.name),
+    });
+
     return created.toJSON();
   },
 
@@ -203,6 +220,36 @@ export const userService = {
       target: String((updated as Record<string, unknown>).name || id),
       afterSummary: blocked ? reason || 'Blocked' : 'Unblocked',
     });
+
+    const uObj = updated as Record<string, unknown>;
+    if (blocked) {
+      await notificationService.sendAdhocEmail(
+        String(uObj.email || ''),
+        'auth.user_blocked',
+        emailTemplates.securityAlert(
+          String(uObj.name || ''),
+          'Account Suspended',
+          `Your JobzNext account has been suspended. Reason: ${reason || 'Policy violation'}. Please contact support@jobznext.com if you believe this is an error.`
+        ),
+        id
+      );
+    } else {
+      await notificationService.notifyUsers({
+        userIds: [id],
+        eventKey: 'auth.user_unblocked',
+        category: 'security',
+        type: 'system',
+        soundCue: 'success',
+        title: 'Account Reactivated',
+        body: 'Your JobzNext account access has been restored.',
+        link: '/login',
+        email: emailTemplates.securityAlert(
+          String(uObj.name || ''),
+          'Account Reactivated',
+          'Good news — your JobzNext account has been unblocked and restored.'
+        ),
+      });
+    }
 
     return stripInternal(updated as Record<string, unknown>);
   },

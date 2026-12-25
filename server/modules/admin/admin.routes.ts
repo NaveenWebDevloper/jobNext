@@ -15,6 +15,8 @@ import {
 import { billingService } from '../billing/billing.service';
 import { CompanyModel } from '../companies/company.model';
 import { JobModel } from '../jobs/job.model';
+import { appUrl } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { SupportTicketModel } from '../support/support.model';
 import { CandidateDocumentModel } from '../users/candidateDocument.model';
 import { UserModel } from '../users/user.model';
@@ -253,7 +255,26 @@ adminRouter.patch(
       afterSummary: verificationStatus,
     });
 
-    const { _id, __v, ...rest } = updated as Record<string, unknown>;
+    const updatedObj = updated as Record<string, unknown>;
+    await notificationService.notifyUsers({
+      userIds: [String(updatedObj.userId)],
+      eventKey: 'document.verified',
+      category: 'system',
+      type: 'system',
+      soundCue: verificationStatus === 'verified' ? 'success' : 'alert',
+      title: `Document ${verificationStatus}: ${updatedObj.name}`,
+      body: `Your document "${updatedObj.name}" verification status is now "${verificationStatus}".`,
+      link: '/dashboard/profile',
+      email: {
+        subject: `Document Verification Update: ${updatedObj.name}`,
+        heading: `Document Status: ${verificationStatus}`,
+        bodyHtml: `<p>Your uploaded document <strong>${String(updatedObj.name)}</strong> has been marked as <strong>${verificationStatus}</strong> by our verification team.</p>`,
+        ctaLabel: 'Open Document Vault',
+        ctaUrl: appUrl('/dashboard/profile'),
+      },
+    });
+
+    const { _id, __v, ...rest } = updatedObj;
     res.json(rest);
   })
 );
@@ -282,6 +303,24 @@ adminRouter.delete(
       targetType: 'resume',
       targetId: id,
       target: String(d.name || id),
+    });
+
+    await notificationService.notifyUsers({
+      userIds: [String(d.userId)],
+      eventKey: 'document.deleted',
+      category: 'system',
+      type: 'system',
+      soundCue: 'alert',
+      title: `Document Removed: ${d.name}`,
+      body: `Your document "${d.name}" was removed during moderation review.`,
+      link: '/dashboard/profile',
+      email: {
+        subject: `Document Removed from Vault: ${d.name}`,
+        heading: 'Document Removed by Moderator',
+        bodyHtml: `<p>Your document <strong>${String(d.name)}</strong> was removed during compliance moderation.</p>`,
+        ctaLabel: 'Open Document Vault',
+        ctaUrl: appUrl('/dashboard/profile'),
+      },
     });
 
     res.json({ ok: true });
@@ -336,6 +375,28 @@ adminRouter.post(
         role: req.auth!.adminSubRole || req.auth!.role,
       }
     );
+
+    const companyRecipientIds = await notificationService.getCompanyRecipientIds(String(companyId));
+    const planName = String((plan as Record<string, unknown>).name || 'Employer Plan');
+    await notificationService.notifyUsers({
+      userIds: companyRecipientIds,
+      eventKey: 'billing.subscription_granted',
+      category: 'billing',
+      type: 'system',
+      priority: 'high',
+      soundCue: 'success',
+      title: `Plan Granted: ${planName}`,
+      body: `JobzNext Admin activated ${planName} on your employer account.`,
+      link: '/employer/billing',
+      email: {
+        subject: `Subscription Activated: ${planName} — JobzNext`,
+        heading: `Your ${planName} Is Now Active`,
+        bodyHtml: `<p>An administrator has activated <strong>${planName}</strong> on your company account.</p>`,
+        ctaLabel: 'View Plans & Credits',
+        ctaUrl: appUrl('/employer/billing'),
+      },
+    });
+
     res.status(201).json(sub);
   })
 );
@@ -352,6 +413,27 @@ adminRouter.post(
     ).lean();
     if (!sub) throw new AppError('Subscription not found', 404, 'SUBSCRIPTION_NOT_FOUND');
     const { _id, __v, ...rest } = sub as Record<string, unknown>;
+    const companyRecipientIds = await notificationService.getCompanyRecipientIds(
+      String(rest.companyId || '')
+    );
+    if (companyRecipientIds.length > 0) {
+      await notificationService.notifyUsers({
+        userIds: companyRecipientIds,
+        eventKey: 'billing.subscription_cancelled',
+        category: 'billing',
+        type: 'system',
+        title: `Subscription Cancelled: ${rest.planName}`,
+        body: `Your ${rest.planName} subscription was cancelled by an administrator.`,
+        link: '/employer/billing',
+        email: {
+          subject: `Subscription Cancelled: ${rest.planName}`,
+          heading: 'Subscription Cancelled',
+          bodyHtml: `<p>Your <strong>${String(rest.planName || 'Employer')}</strong> subscription has been cancelled.</p>`,
+          ctaLabel: 'View Billing',
+          ctaUrl: appUrl('/employer/billing'),
+        },
+      });
+    }
     res.json(rest);
   })
 );

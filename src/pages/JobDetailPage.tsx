@@ -27,6 +27,8 @@ import { callAiEndpoint } from '../services/aiClient';
 import { computeJobMatch, formatSalaryInr } from '../utils/domainLogic';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
+import { showBrowserNotification } from '../utils/browserNotifications';
+import { StructuredJobDescription } from '../components/StructuredJobDescription';
 import {
   AlertBox,
   Avatar,
@@ -43,7 +45,7 @@ import { JobCard } from '../components/cards/DomainCards';
 export function JobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { lang } = useI18n();
-  const { user, showToast, refreshSession } = useApp();
+  const { user, showToast, refreshSession, refreshNotifications } = useApp();
   const navigate = useNavigate();
 
   const [job, setJob] = useState<Job | null>(null);
@@ -275,7 +277,18 @@ export function JobDetailPage() {
       });
       setAlreadyApplied(true);
       setApplyOpen(false);
-      showToast('Application submitted! Track status in My Applications.', 'success');
+      showToast(`Applied to ${job.title}!`, 'success', {
+        body: `Confirmation email sent. Track your status at ${job.companyName}.`,
+        link: '/dashboard/applications',
+        soundCue: 'success',
+      });
+      if (user.notificationPreferences?.browserPush !== false) {
+        showBrowserNotification({
+          title: `Application Submitted: ${job.title}`,
+          body: `Your application to ${job.companyName} was sent.`,
+        });
+      }
+      void refreshNotifications();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Application failed', 'danger');
     } finally {
@@ -475,10 +488,10 @@ export function JobDetailPage() {
           {/* Description & Skills */}
           <Card className="p-6 space-y-5">
             <div>
-              <h2 className="text-lg font-bold text-[var(--text)]">Job Description</h2>
-              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-[var(--text)]">
-                {lang === 'te' ? job.descriptionTe : job.description}
-              </p>
+              <h2 className="text-lg font-bold text-[var(--text)] mb-3">Job Description</h2>
+              <StructuredJobDescription
+                text={(lang === 'te' ? job.descriptionTe : job.description) || job.description}
+              />
             </div>
             <div>
               <h3 className="text-sm font-bold text-[var(--text)]">Required Skills & Attributes</h3>

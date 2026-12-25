@@ -52,6 +52,7 @@ const PlatformSettingsSchema = new Schema(
       govtJobsModule: { type: Boolean, default: true },
       walkInModule: { type: Boolean, default: true },
       spokenEnglishCoach: { type: Boolean, default: true },
+      paidPlans: { type: Boolean, default: false },
     },
     rbacMatrix: {
       type: Schema.Types.Mixed,

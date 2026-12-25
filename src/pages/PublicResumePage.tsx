@@ -54,7 +54,7 @@ export function PublicResumePage() {
     <div className="min-h-screen bg-slate-100 py-8 px-4">
       <div className="mx-auto max-w-[820px] space-y-4">
         <div className="no-print flex items-center justify-between rounded-xl bg-white px-4 py-3 shadow-xs">
-          <Link to="/" className="text-sm font-extrabold text-[#275DF5]">
+          <Link to="/" className="text-sm font-extrabold text-[#0052CC]">
             JobzNext Resume
           </Link>
           <Button size="sm" onClick={() => window.print()}>

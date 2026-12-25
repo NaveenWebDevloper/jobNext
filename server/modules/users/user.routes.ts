@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../core/middleware/auth';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
+import { normalizeNotificationPrefs } from '../notifications/notification.service';
 import { userService } from './user.service';
 
 export const userRouter = Router();
@@ -32,7 +33,7 @@ userRouter.patch(
   })
 );
 
-// Update own preferences (language, consents)
+// Update own preferences (language, consents, notificationPreferences)
 userRouter.patch(
   '/me/preferences',
   requireAuth,
@@ -41,6 +42,9 @@ userRouter.patch(
     if (req.body?.language) allowed.language = req.body.language;
     if (req.body?.consent) allowed.consent = req.body.consent;
     if (req.body?.consents) allowed.consent = req.body.consents;
+    if (req.body?.notificationPreferences) {
+      allowed.notificationPreferences = normalizeNotificationPrefs(req.body.notificationPreferences);
+    }
     if (req.body?.name) allowed.name = req.body.name;
     if (req.body?.savedJobIds) allowed.savedJobIds = req.body.savedJobIds;
     if (req.body?.resumes) allowed.resumes = req.body.resumes;
@@ -51,6 +55,50 @@ userRouter.patch(
       email: req.auth!.email,
       role: req.auth!.role,
     });
+    res.json(updated);
+  })
+);
+
+const notificationPrefsSchema = z.object({
+  inApp: z.boolean().optional(),
+  email: z.boolean().optional(),
+  browserPush: z.boolean().optional(),
+  soundEnabled: z.boolean().optional(),
+  categories: z
+    .object({
+      applications: z.boolean().optional(),
+      interviews: z.boolean().optional(),
+      messages: z.boolean().optional(),
+      jobAlerts: z.boolean().optional(),
+      profileViews: z.boolean().optional(),
+      billing: z.boolean().optional(),
+      security: z.boolean().optional(),
+      system: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+userRouter.patch(
+  '/me/notification-preferences',
+  requireAuth,
+  validateBody(notificationPrefsSchema),
+  asyncHandler(async (req, res) => {
+    const existing = await userService.findById(req.auth!.userId);
+    const current = normalizeNotificationPrefs(existing?.notificationPreferences);
+    const body = req.body as z.infer<typeof notificationPrefsSchema>;
+    const merged = normalizeNotificationPrefs({
+      ...current,
+      ...body,
+      categories: {
+        ...current.categories,
+        ...(body.categories || {}),
+      },
+    });
+    const updated = await userService.updateUser(
+      req.auth!.userId,
+      { notificationPreferences: merged },
+      { id: req.auth!.userId, email: req.auth!.email, role: req.auth!.role }
+    );
     res.json(updated);
   })
 );

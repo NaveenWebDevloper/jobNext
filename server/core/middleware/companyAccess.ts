@@ -112,3 +112,26 @@ export function requireRecruiterPermission(perm: RecruiterPermissionKey) {
   };
 }
 
+export async function assertVerifiedCompany(req: Request, requestedCompanyId?: string) {
+  if (req.auth?.role === 'admin') return;
+  const { company } = await getAuthorizedCompanyContext(req, requestedCompanyId);
+  if (String(company.verificationStatus || 'pending') !== 'approved') {
+    throw new AppError(
+      'Your company must complete onboarding and be approved by Admin before performing this action.',
+      403,
+      'COMPANY_NOT_VERIFIED'
+    );
+  }
+}
+
+export function requireVerifiedCompany() {
+  return async (req: Request, _res: Response, next: NextFunction) => {
+    try {
+      await assertVerifiedCompany(req);
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+

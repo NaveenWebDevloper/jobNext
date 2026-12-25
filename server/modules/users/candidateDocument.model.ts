@@ -5,6 +5,8 @@ const CandidateDocumentSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     userId: { type: String, required: true, index: true },
+    companyId: { type: String, index: true },
+    docType: { type: String },
     name: { type: String, required: true },
     category: {
       type: String,

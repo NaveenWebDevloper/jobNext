@@ -236,12 +236,12 @@ export function normalizeSearchTerm(raw: string): string {
 }
 
 const COMPANY_AVATAR_PALETTE = [
-  '#275DF5',
+  '#0052CC',
+  '#FF6B00',
+  '#0088FF',
   '#0D9488',
-  '#7C3AED',
-  '#D97706',
-  '#DC2626',
-  '#2563EB',
+  '#0044AD',
+  '#DC1E00',
   '#059669',
 ];
 

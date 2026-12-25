@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { I18nProvider } from './i18n';
 import { AppProvider } from './store/AppContext';
 import { ToastContainer, Skeleton } from './components/ui';
@@ -32,6 +32,7 @@ import {
 } from './pages/TrustAndSeoPages';
 
 const PreparePage = lazy(() => import('./pages/PreparePage').then((m) => ({ default: m.PreparePage })));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const PublicResumePage = lazy(() => import('./pages/PublicResumePage').then((m) => ({ default: m.PublicResumePage })));
 const SeekerHomePage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerHomePage })));
 const SeekerApplicationsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerApplicationsPage })));
@@ -41,6 +42,7 @@ const SeekerAlertsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m
 const SeekerMessagesPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerMessagesPage })));
 const SeekerSettingsPage = lazy(() => import('./pages/seeker/SeekerPages').then((m) => ({ default: m.SeekerSettingsPage })));
 const ProfileResumePage = lazy(() => import('./pages/seeker/ProfileResumePage').then((m) => ({ default: m.ProfileResumePage })));
+const ProfilePerformancePage = lazy(() => import('./pages/seeker/ProfilePerformancePage').then((m) => ({ default: m.ProfilePerformancePage })));
 
 const EmployerDashboardPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerDashboardPage })));
 const EmployerPostJobPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerPostJobPage })));
@@ -52,6 +54,8 @@ const EmployerBillingPage = lazy(() => import('./pages/employer/EmployerPages').
 const EmployerCompanyTeamPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerCompanyTeamPage })));
 const EmployerReportsPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerReportsPage })));
 const EmployerMessagesPage = lazy(() => import('./pages/employer/EmployerPages').then((m) => ({ default: m.EmployerMessagesPage })));
+const EmployerOnboardingPage = lazy(() => import('./pages/employer/EmployerOnboardingPage').then((m) => ({ default: m.EmployerOnboardingPage })));
+const EmployerPendingPage = lazy(() => import('./pages/employer/EmployerPendingPage').then((m) => ({ default: m.EmployerPendingPage })));
 
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminDashboardPage })));
 const AdminVerificationPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminVerificationPage })));
@@ -107,12 +111,26 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+function SpaNavigator() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const link = (ev as CustomEvent<string>).detail;
+      if (link) navigate(link);
+    };
+    window.addEventListener('jobznext:navigate', handler);
+    return () => window.removeEventListener('jobznext:navigate', handler);
+  }, [navigate]);
+  return null;
+}
+
 export default function App() {
   return (
     <AppErrorBoundary>
       <I18nProvider>
         <AppProvider>
           <BrowserRouter>
+            <SpaNavigator />
             <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* Public Shareable Resume */}
@@ -314,17 +332,36 @@ export default function App() {
                 <Route path="interviews" element={<SeekerInterviewsPage />} />
                 <Route path="saved" element={<SeekerSavedJobsPage />} />
                 <Route path="alerts" element={<SeekerAlertsPage />} />
+                <Route path="performance" element={<ProfilePerformancePage />} />
                 <Route path="profile" element={<ProfileResumePage />} />
                 <Route path="messages" element={<SeekerMessagesPage />} />
-                <Route path="notifications" element={<SeekerMessagesPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="settings" element={<SeekerSettingsPage />} />
               </Route>
 
-              {/* Employer & Recruiter Panel (8 menu items) */}
+              {/* Employer Onboarding & Pending Approval (Before Dashboard Unlock) */}
+              <Route
+                path="/employer/onboarding"
+                element={
+                  <RoleGuard allowedRoles={['employer', 'agency', 'recruiter']}>
+                    <EmployerOnboardingPage />
+                  </RoleGuard>
+                }
+              />
+              <Route
+                path="/employer/pending-approval"
+                element={
+                  <RoleGuard allowedRoles={['employer', 'agency', 'recruiter']}>
+                    <EmployerPendingPage />
+                  </RoleGuard>
+                }
+              />
+
+              {/* Employer & Recruiter Panel (8 menu items — Requires Admin Verification) */}
               <Route
                 path="/employer"
                 element={
-                  <RoleGuard allowedRoles={['employer', 'agency', 'recruiter']}>
+                  <RoleGuard allowedRoles={['employer', 'agency', 'recruiter']} requireVerifiedCompany>
                     <EmployerLayout />
                   </RoleGuard>
                 }
@@ -339,6 +376,7 @@ export default function App() {
                 <Route path="company" element={<EmployerCompanyTeamPage />} />
                 <Route path="reports" element={<EmployerReportsPage />} />
                 <Route path="messages" element={<EmployerMessagesPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
               </Route>
 
               {/* Super Admin Panel (separate login & dense layout) */}
@@ -361,6 +399,7 @@ export default function App() {
                 <Route path="payments" element={<AdminPaymentsPage />} />
                 <Route path="reports" element={<AdminReportsPage />} />
                 <Route path="support" element={<AdminSupportPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="settings" element={<AdminSettingsPage />} />
               </Route>
 

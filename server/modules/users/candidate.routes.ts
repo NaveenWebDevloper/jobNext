@@ -6,7 +6,9 @@ import { AppError } from '../../core/errors';
 import { requireAuth } from '../../core/middleware/auth';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { fileStorage } from '../../core/storage';
+import { notificationService } from '../notifications/notification.service';
 import { CandidateDocumentModel } from './candidateDocument.model';
+import { performanceService } from './performance.service';
 import { UserModel } from './user.model';
 import { userService } from './user.service';
 
@@ -175,6 +177,8 @@ const uploadDocSchema = z.object({
   dataBase64: z.string().min(10),
   expiryDate: z.string().optional(),
   sharedWithApplied: z.boolean().optional(),
+  companyId: z.string().optional(),
+  docType: z.string().optional(),
 });
 
 candidateRouter.post(
@@ -182,7 +186,7 @@ candidateRouter.post(
   requireAuth,
   validateBody(uploadDocSchema),
   asyncHandler(async (req, res) => {
-    const { name, category, mimeType, dataBase64, expiryDate, sharedWithApplied } =
+    const { name, category, mimeType, dataBase64, expiryDate, sharedWithApplied, companyId, docType } =
       req.body as z.infer<typeof uploadDocSchema>;
 
     if (!ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())) {
@@ -211,6 +215,8 @@ candidateRouter.post(
     const created = await CandidateDocumentModel.create({
       id,
       userId: req.auth!.userId,
+      ...(companyId ? { companyId } : {}),
+      ...(docType ? { docType } : {}),
       name: name.trim(),
       category,
       mimeType: mimeType.toLowerCase(),
@@ -241,6 +247,19 @@ candidateRouter.post(
           $set: { 'profile.updatedAt': uploadedAt },
         }
       );
+    }
+
+    const adminIds = await notificationService.getAdminRecipientIds(['moderator', 'support_agent']);
+    if (adminIds.length > 0) {
+      await notificationService.notifyUsers({
+        userIds: adminIds,
+        eventKey: 'admin.document_uploaded',
+        category: 'system',
+        type: 'system',
+        title: `New Document Pending Verification`,
+        body: `${name.trim()} (${category}) uploaded for review.`,
+        link: '/admin/candidates',
+      });
     }
 
     const obj = created.toJSON() as Record<string, unknown>;
@@ -349,6 +368,33 @@ candidateRouter.get(
       `${disposition}; filename="${String(d.name || 'document').replace(/"/g, '')}"`
     );
     res.send(buf);
+  })
+);
+
+candidateRouter.get(
+  '/performance',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const days = req.query.days ? Number(req.query.days) : 7;
+    res.json(await performanceService.getPerformance(req.auth!.userId, days));
+  })
+);
+
+candidateRouter.post(
+  '/performance/refresh-profile',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.json(await performanceService.refreshProfileFreshness(req.auth!.userId));
+  })
+);
+
+candidateRouter.post(
+  '/performance/share-interest',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const jobId = String(req.body?.jobId || '').trim();
+    if (!jobId) throw new AppError('jobId is required', 400, 'VALIDATION_ERROR');
+    res.json(await performanceService.shareInterest(req.auth!.userId, jobId));
   })
 );
 

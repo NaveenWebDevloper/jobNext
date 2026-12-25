@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../core/errors';
-import { eventBus } from '../../core/events';
-import { sendNotificationEmail } from '../../core/mailer';
 import { requireAuth } from '../../core/middleware/auth';
-import { assertRecruiterPermission, requireRecruiterPermission } from '../../core/middleware/companyAccess';
+import { assertRecruiterPermission, assertVerifiedCompany, requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { ApplicationModel } from '../applications/application.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { UserModel } from '../users/user.model';
 import { InterviewModel } from './interview.model';
 
@@ -55,6 +55,7 @@ interviewRouter.post(
   '/',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireVerifiedCompany(),
   requireRecruiterPermission('canScheduleInterviews'),
   validateBody(createInterviewSchema),
   asyncHandler(async (req, res) => {
@@ -135,22 +136,52 @@ interviewRouter.post(
       );
     }
 
-    eventBus.emitNotification({
-      userId: body.seekerId,
-      title: `Interview Scheduled: ${jobTitle}`,
-      body: `${companyName} scheduled a ${body.mode} interview on ${body.scheduledAt.slice(0, 16).replace('T', ' ')}.`,
-      type: 'interview',
-      link: '/dashboard/interviews',
-    });
+    const employerRecipientIds = await notificationService.getCompanyRecipientIds(
+      companyId,
+      req.auth!.userId
+    );
 
-    if (s.email && !String(s.email).endsWith('.local')) {
-      void sendNotificationEmail(
-        String(s.email),
-        `Interview Invitation: ${jobTitle} at ${companyName}`,
-        `Interview Scheduled for ${jobTitle}`,
-        `<p>Hi ${s.name},</p><p><strong>${companyName}</strong> has scheduled your <strong>${body.mode}</strong> interview for <strong>${jobTitle}</strong> on <strong>${body.scheduledAt}</strong>.</p><p>Location / Link: ${locationOrLink}</p>`
-      );
-    }
+    await Promise.allSettled([
+      notificationService.notifyUsers({
+        userIds: [body.seekerId],
+        eventKey: 'interview.scheduled_seeker',
+        category: 'interviews',
+        type: 'interview',
+        priority: 'high',
+        soundCue: 'alert',
+        title: `Interview Scheduled: ${jobTitle}`,
+        body: `${companyName} scheduled a ${body.mode} interview on ${body.scheduledAt.slice(0, 16).replace('T', ' ')}.`,
+        link: '/dashboard/interviews',
+        email: emailTemplates.interviewScheduledSeeker({
+          seekerName: String(s.name || 'Candidate'),
+          jobTitle,
+          companyName,
+          mode: body.mode,
+          scheduledAt: body.scheduledAt,
+          locationOrLink,
+          notes: body.notes,
+        }),
+      }),
+      notificationService.notifyUsers({
+        userIds: employerRecipientIds,
+        eventKey: 'interview.scheduled_employer',
+        category: 'interviews',
+        type: 'interview',
+        soundCue: 'success',
+        title: `Interview Scheduled with ${s.name || 'Candidate'}`,
+        body: `${jobTitle} (${body.mode}) on ${body.scheduledAt.slice(0, 16).replace('T', ' ')}.`,
+        link: '/employer/interviews',
+        email: (recUser) =>
+          emailTemplates.interviewScheduledEmployer({
+            recruiterName: String(recUser.name || 'Recruiter'),
+            seekerName: String(s.name || 'Candidate'),
+            jobTitle,
+            mode: body.mode,
+            scheduledAt: body.scheduledAt,
+            locationOrLink,
+          }),
+      }),
+    ]);
 
     res.status(201).json(created.toJSON());
   })
@@ -172,6 +203,7 @@ interviewRouter.patch(
       throw new AppError('Not authorized to update interview', 403, 'FORBIDDEN');
     }
     if (!isSeeker && auth.role !== 'admin') {
+      await assertVerifiedCompany(req, String(ex.companyId));
       await assertRecruiterPermission(req, 'canScheduleInterviews', String(ex.companyId));
     }
 
@@ -198,13 +230,34 @@ interviewRouter.patch(
       { new: true }
     ).lean();
 
-    const notifyTarget = isSeeker ? String(ex.recruiterId) : String(ex.seekerId);
-    eventBus.emitNotification({
-      userId: notifyTarget,
-      title: `Interview update: ${ex.jobTitle}`,
-      body: `Interview status updated to "${patch.status || ex.status}"${patch.outcome ? ` (Outcome: ${patch.outcome})` : ''}.`,
+    const nextStatus = String(patch.status || ex.status);
+    const nextOutcome = patch.outcome ? String(patch.outcome) : undefined;
+    const recipientIds = isSeeker
+      ? await notificationService.getCompanyRecipientIds(
+          ex.companyId ? String(ex.companyId) : undefined,
+          String(ex.recruiterId || '')
+        )
+      : [String(ex.seekerId)];
+
+    await notificationService.notifyUsers({
+      userIds: recipientIds,
+      eventKey: 'interview.updated',
+      category: 'interviews',
       type: 'interview',
+      priority: 'high',
+      soundCue: nextStatus === 'confirmed' || nextOutcome === 'selected' ? 'success' : 'alert',
+      title: `Interview update: ${ex.jobTitle}`,
+      body: `Interview status updated to "${nextStatus}"${nextOutcome ? ` (Outcome: ${nextOutcome})` : ''}.`,
       link: isSeeker ? '/employer/interviews' : '/dashboard/interviews',
+      email: (recipient) =>
+        emailTemplates.interviewUpdated({
+          recipientName: String(recipient.name || 'there'),
+          jobTitle: String(ex.jobTitle || 'Role'),
+          status: nextStatus,
+          outcome: nextOutcome,
+          scheduledAt: patch.scheduledAt ? String(patch.scheduledAt) : String(ex.scheduledAt || ''),
+          isSeekerRecipient: !isSeeker,
+        }),
     });
 
     res.json(clean(updated as Record<string, unknown>));

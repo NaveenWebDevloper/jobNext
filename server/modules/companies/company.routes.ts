@@ -43,6 +43,31 @@ companyRouter.patch(
   })
 );
 
+companyRouter.get(
+  '/:id/documents',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  asyncHandler(async (req, res) => {
+    const { companyId } = await getAuthorizedCompanyContext(req, String(req.params.id));
+    res.json(await companyService.listCompanyDocuments(companyId));
+  })
+);
+
+companyRouter.post(
+  '/:id/submit-verification',
+  requireAuth,
+  requireRole('employer', 'agency', 'admin'),
+  asyncHandler(async (req, res) => {
+    const { companyId } = await getAuthorizedCompanyContext(req, String(req.params.id));
+    const updated = await companyService.submitVerification(companyId, req.body || {}, {
+      id: req.auth!.userId,
+      email: req.auth!.email,
+      role: req.auth!.adminSubRole || req.auth!.role,
+    });
+    res.json(updated);
+  })
+);
+
 companyRouter.post(
   '/:id/verify',
   requireAuth,

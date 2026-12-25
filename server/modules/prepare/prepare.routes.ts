@@ -61,7 +61,7 @@ prepareRouter.post(
   '/contests/:id/register',
   requireAuth,
   asyncHandler(async (req, res) => {
-    res.json(await prepareService.registerContest(String(req.params.id)));
+    res.json(await prepareService.registerContest(String(req.params.id), req.auth!.userId));
   })
 );
 

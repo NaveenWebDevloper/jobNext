@@ -8,6 +8,7 @@ import { AlertBox, Button, Card, Input } from '../components/ui';
 import { JobCard } from '../components/cards/DomainCards';
 
 export function ForEmployersLandingPage() {
+  const { featureFlags } = useApp();
   useEffect(() => {
     document.title = 'For Employers — Hire Across AP & Telangana | JobzNext';
   }, []);
@@ -17,15 +18,17 @@ export function ForEmployersLandingPage() {
       <div className="rounded-3xl border border-[var(--border)] bg-gradient-to-br from-[var(--lavender-from)] to-[var(--lavender-to)] p-8 sm:p-12 text-center">
         <h1 className="text-3xl font-extrabold sm:text-4xl">Hire Verified Talent Across 59 AP & Telangana Districts</h1>
         <p className="mx-auto mt-3 max-w-2xl text-sm text-[var(--muted)] sm:text-base">
-          From HITEC City software engineers to Sri City ITI fitters, nurses, drivers, and retail associates — post your first job free.
+          From HITEC City software engineers to Sri City ITI fitters, nurses, drivers, and retail associates — post jobs 100% free.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link to="/login?mode=register">
             <Button size="lg">Post Your First Job Free</Button>
           </Link>
-          <Link to="/pricing">
-            <Button variant="outline" size="lg">View Hiring Plans</Button>
-          </Link>
+          {featureFlags.paidPlans && (
+            <Link to="/pricing">
+              <Button variant="outline" size="lg">View Hiring Plans</Button>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -47,9 +50,36 @@ export function ForEmployersLandingPage() {
 }
 
 export function PricingPage() {
+  const { featureFlags } = useApp();
   useEffect(() => {
     document.title = 'Pricing & Employer Plans — JobzNext';
   }, []);
+
+  if (!featureFlags.paidPlans) {
+    return (
+      <div className="mx-auto max-w-[820px] px-4 py-14">
+        <Card className="p-8 sm:p-10 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--success-soft)] text-[var(--success)]">
+            <CheckCircle2 className="h-6 w-6" />
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text)]">
+            JobzNext is 100% Free for Everyone
+          </h1>
+          <p className="mx-auto max-w-xl text-sm text-[var(--muted)]">
+            Job seekers and verified employers can currently post unlimited jobs, search Resdex candidates, download resumes, and schedule interviews at zero cost.
+          </p>
+          <div className="pt-2 flex flex-wrap justify-center gap-3">
+            <Link to="/login?mode=register">
+              <Button size="lg">Create Free Account</Button>
+            </Link>
+            <Link to="/jobs">
+              <Button variant="outline" size="lg">Explore Jobs</Button>
+            </Link>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1120px] px-4 py-12 space-y-8">

@@ -325,7 +325,7 @@ export function AdminUsersPage() {
                   };
                   const avatarSrc = u.profile?.photoUrl || u.avatarUrl || ext.companyLogoUrl;
                   const avatarInitials = ext.companyLogoInitials || u.avatarInitials || u.name.slice(0, 2).toUpperCase();
-                  const avatarColor = ext.companyLogoColor || u.avatarColor || '#275DF5';
+                  const avatarColor = ext.companyLogoColor || u.avatarColor || '#0052CC';
                   return (
                     <tr
                       key={u.id}
@@ -546,7 +546,7 @@ export function AdminUsersPage() {
             <div className="flex items-center gap-3 border-b border-[var(--border)] pb-3">
               <Avatar
                 initials={extInsp.companyLogoInitials || inspecting.avatarInitials || inspecting.name.slice(0, 2).toUpperCase()}
-                color={extInsp.companyLogoColor || inspecting.avatarColor || '#275DF5'}
+                color={extInsp.companyLogoColor || inspecting.avatarColor || '#0052CC'}
                 size="lg"
                 src={inspecting.profile?.photoUrl || inspecting.avatarUrl || extInsp.companyLogoUrl}
                 alt={extInsp.companyName || inspecting.name}
@@ -775,7 +775,7 @@ export function AdminContentCmsPage() {
     titleTe: '',
     ctaLabel: 'Explore',
     ctaLink: '/jobs',
-    bgColor: '#275DF5',
+    bgColor: '#0052CC',
     placement: 'top_strip' as PromoBannerConfig['placement'],
     imageUrl: '',
     startsAt: '',
@@ -947,7 +947,7 @@ export function AdminContentCmsPage() {
                       titleTe: '',
                       ctaLabel: 'Explore',
                       ctaLink: '/jobs',
-                      bgColor: '#275DF5',
+                      bgColor: '#0052CC',
                       placement: 'top_strip',
                       imageUrl: '',
                       startsAt: '',
@@ -1219,8 +1219,8 @@ export function AdminContentCmsPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             {Object.entries(flags).map(([k, v]) => (
-              <label key={k} className="flex items-center justify-between rounded-lg border border-[var(--border)] p-3 text-xs font-semibold">
-                <span>{k}</span>
+              <label key={k} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] p-3 text-xs font-semibold cursor-pointer">
+                <span>{k === 'paidPlans' ? 'Paid Plans & Monetization (disable for Free-for-All)' : k}</span>
                 <input
                   type="checkbox"
                   checked={Boolean(v)}

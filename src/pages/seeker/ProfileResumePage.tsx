@@ -52,10 +52,15 @@ export function ProfileResumePage() {
   const [searchParams] = useSearchParams();
 
   const initialTab = searchParams.get('tab');
+  const initialSection = searchParams.get('section') as ProfileSectionId | null;
   const [tab, setTab] = useState<PrimaryTab>(
     initialTab === 'resume' ? 'resume' : initialTab === 'vault' ? 'vault' : 'profile'
   );
-  const [activeSection, setActiveSection] = useState<ProfileSectionId>('personal');
+  const [activeSection, setActiveSection] = useState<ProfileSectionId>(
+    initialSection && PROFILE_SECTIONS.some((s) => s.id === initialSection)
+      ? initialSection
+      : 'personal'
+  );
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   useEffect(() => {

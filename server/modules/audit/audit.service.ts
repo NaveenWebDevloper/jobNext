@@ -65,7 +65,22 @@ export const auditService = {
       doc = (await PlatformSettingsModel.create({ id: 'singleton' })).toObject();
     }
     const { _id, __v, ...rest } = doc as Record<string, unknown>;
+    const existingFlags = (rest.featureFlags as Record<string, unknown>) || {};
+    rest.featureFlags = {
+      ...existingFlags,
+      paidPlans: existingFlags.paidPlans === true,
+    };
     return rest;
+  },
+
+  async isPaidPlansEnabled(): Promise<boolean> {
+    try {
+      const settings = await this.getSettings();
+      const flags = (settings.featureFlags as Record<string, unknown>) || {};
+      return flags.paidPlans === true;
+    } catch {
+      return false;
+    }
   },
 
   async updateSettings(patch: Record<string, unknown>, actor: { email: string; role: string; id?: string }) {

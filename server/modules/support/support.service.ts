@@ -1,5 +1,7 @@
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
+import { appUrl, emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { BlacklistModel, SupportTicketModel } from './support.model';
 
 function clean<T extends Record<string, unknown>>(doc: T) {
@@ -21,14 +23,67 @@ export const supportService = {
   async createTicket(data: Record<string, unknown>) {
     const now = new Date().toISOString();
     const id = `tkt-${Date.now()}`;
+    const priority =
+      (data.priority as string) || (data.category === 'fraud_report' ? 'high' : 'medium');
     const created = await SupportTicketModel.create({
       ...data,
       id,
       status: 'open',
-      priority: (data.priority as string) || (data.category === 'fraud_report' ? 'high' : 'medium'),
+      priority,
       createdAt: now,
       updatedAt: now,
     });
+
+    const subject = String(data.subject || 'Support Request');
+    const category = String(data.category || 'support');
+    const reporterEmail = String(data.reporterEmail || data.email || data.contactEmail || '').trim();
+    const userId = data.userId ? String(data.userId) : undefined;
+
+    if (userId) {
+      await notificationService.notifyUsers({
+        userIds: [userId],
+        eventKey: 'support.ticket_ack',
+        category: 'system',
+        type: 'system',
+        soundCue: 'success',
+        title: `Ticket Received (#${id})`,
+        body: `We received your ${category.replace('_', ' ')}: "${subject}".`,
+        link: '/help',
+        email: emailTemplates.supportTicketAck(id, subject, category),
+      });
+    } else if (reporterEmail) {
+      await notificationService.sendAdhocEmail(
+        reporterEmail,
+        'support.ticket_ack',
+        emailTemplates.supportTicketAck(id, subject, category)
+      );
+    }
+
+    const adminIds = await notificationService.getAdminRecipientIds(['support_agent', 'moderator']);
+    if (adminIds.length > 0) {
+      const isUrgent = category === 'fraud_report' || category === 'grievance' || priority === 'high' || priority === 'urgent';
+      await notificationService.notifyUsers({
+        userIds: adminIds,
+        eventKey: 'admin.support_ticket_created',
+        category: 'system',
+        type: 'system',
+        priority: isUrgent ? 'high' : 'normal',
+        soundCue: isUrgent ? 'alert' : 'default',
+        title: `New ${category.replace('_', ' ')}: ${subject}`,
+        body: `Ticket #${id} (${priority} priority) submitted.`,
+        link: '/admin/support',
+        email: isUrgent
+          ? {
+              subject: `[${priority.toUpperCase()}] New ${category}: ${subject} (#${id})`,
+              heading: 'New Support / Fraud Ticket Requires Attention',
+              bodyHtml: `<p><strong>Ticket ID:</strong> ${id}<br/><strong>Category:</strong> ${category}<br/><strong>Priority:</strong> ${priority}</p><p>${String(data.description || '')}</p>`,
+              ctaLabel: 'Open Support Console',
+              ctaUrl: appUrl('/admin/support'),
+            }
+          : undefined,
+      });
+    }
+
     return created.toJSON();
   },
 
@@ -46,6 +101,7 @@ export const supportService = {
     ).lean();
     if (!updated) throw new AppError('Ticket not found', 404, 'TICKET_NOT_FOUND');
 
+    const u = updated as Record<string, unknown>;
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -53,11 +109,37 @@ export const supportService = {
       action: 'UPDATE_SUPPORT_TICKET',
       targetType: 'support',
       targetId: id,
-      target: String((updated as Record<string, unknown>).subject || id),
-      afterSummary: `status=${(updated as Record<string, unknown>).status}`,
+      target: String(u.subject || id),
+      afterSummary: `status=${u.status}`,
     });
 
-    return clean(updated as Record<string, unknown>);
+    const ticketStatus = String(u.status || 'updated');
+    const ticketSubject = String(u.subject || 'Support Request');
+    const notes = u.resolutionNotes ? String(u.resolutionNotes) : undefined;
+    if (u.userId) {
+      await notificationService.notifyUsers({
+        userIds: [String(u.userId)],
+        eventKey: 'support.ticket_reply',
+        category: 'system',
+        type: 'system',
+        soundCue: 'success',
+        title: `Ticket #${id} Updated (${ticketStatus})`,
+        body: notes || `Your support ticket "${ticketSubject}" is now ${ticketStatus}.`,
+        link: '/help',
+        email: emailTemplates.supportTicketReply(id, ticketSubject, ticketStatus, notes),
+      });
+    } else {
+      const contactEmail = String(u.reporterEmail || u.email || '').trim();
+      if (contactEmail) {
+        await notificationService.sendAdhocEmail(
+          contactEmail,
+          'support.ticket_reply',
+          emailTemplates.supportTicketReply(id, ticketSubject, ticketStatus, notes)
+        );
+      }
+    }
+
+    return clean(u);
   },
 
   async addReply(
@@ -80,7 +162,37 @@ export const supportService = {
       { new: true }
     ).lean();
     if (!updated) throw new AppError('Ticket not found', 404, 'TICKET_NOT_FOUND');
-    return clean(updated as Record<string, unknown>);
+
+    const u = updated as Record<string, unknown>;
+    if (!isInternal) {
+      const ticketSubject = String(u.subject || 'Support Request');
+      const ticketStatus = String(u.status || 'in_progress');
+      if (u.userId) {
+        await notificationService.notifyUsers({
+          userIds: [String(u.userId)],
+          eventKey: 'support.ticket_reply',
+          category: 'system',
+          type: 'system',
+          priority: 'high',
+          soundCue: 'success',
+          title: `New Reply on Ticket #${id}`,
+          body: body.slice(0, 140),
+          link: '/help',
+          email: emailTemplates.supportTicketReply(id, ticketSubject, ticketStatus, body),
+        });
+      } else {
+        const contactEmail = String(u.reporterEmail || u.email || '').trim();
+        if (contactEmail) {
+          await notificationService.sendAdhocEmail(
+            contactEmail,
+            'support.ticket_reply',
+            emailTemplates.supportTicketReply(id, ticketSubject, ticketStatus, body)
+          );
+        }
+      }
+    }
+
+    return clean(u);
   },
 
   async listBlacklist() {

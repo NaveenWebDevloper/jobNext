@@ -20,8 +20,9 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
-import { notificationsService } from '../services/api';
 import { BrandLogo } from '../components/BrandLogo';
+import { NotificationBell } from '../components/NotificationBell';
+import { getPostLoginRoute } from '../components/RouteGuards';
 import { Avatar, Button } from '../components/ui';
 import { CookieBanner, JobzNextGuideWidget } from '../components/CookieAndGuide';
 
@@ -42,9 +43,6 @@ export function PublicLayout() {
     toggleDarkMode,
     liteMode,
     toggleLiteMode,
-    notifications,
-    unreadCount,
-    refreshNotifications,
     logout,
     featureFlags,
   } = useApp();
@@ -52,7 +50,6 @@ export function PublicLayout() {
 
   const [headerQuery, setHeaderQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   const handleHeaderSearch = (e: React.FormEvent) => {
@@ -60,14 +57,7 @@ export function PublicLayout() {
     navigate(`/jobs${headerQuery.trim() ? `?q=${encodeURIComponent(headerQuery.trim())}` : ''}`);
   };
 
-  const handleMarkAllRead = async () => {
-    if (!user) return;
-    await notificationsService.markAllRead(user.id);
-    await refreshNotifications();
-  };
-
-  const dashboardHref =
-    user?.role === 'admin' ? '/admin' : user?.role === 'employer' || user?.role === 'agency' ? '/employer' : '/dashboard';
+  const dashboardHref = user ? getPostLoginRoute(user) : '/login';
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-clip bg-[var(--bg)] text-[var(--text)]">
@@ -206,59 +196,7 @@ export function PublicLayout() {
             </button>
 
             {/* Notification Bell */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setBellOpen((b) => !b);
-                  setProfileOpen(false);
-                }}
-                aria-label="Notifications"
-                className="relative flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
-                )}
-              </button>
-              {bellOpen && (
-                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl z-40">
-                  <div className="mb-2 flex items-center justify-between border-b border-[var(--border)] pb-2">
-                    <span className="text-xs font-bold text-[var(--text)]">Notifications ({unreadCount})</span>
-                    {user && unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleMarkAllRead}
-                        className="text-[11px] font-semibold text-[var(--primary)] hover:underline cursor-pointer"
-                      >
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                  {notifications.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-[var(--muted)]">
-                      {user ? 'You are all caught up.' : 'Sign in to view job alerts & interview updates.'}
-                    </p>
-                  ) : (
-                    <div className="max-h-64 space-y-2 overflow-y-auto">
-                      {notifications.slice(0, 5).map((n) => (
-                        <Link
-                          key={n.id}
-                          to={n.link || '/dashboard/notifications'}
-                          onClick={() => setBellOpen(false)}
-                          className={`block rounded-xl p-2.5 text-xs transition-colors hover:bg-[var(--surface-muted)] ${
-                            n.read ? 'opacity-75' : 'bg-[var(--primary-soft)]/50'
-                          }`}
-                        >
-                          <p className="font-semibold text-[var(--text)]">{n.title}</p>
-                          <p className="mt-0.5 text-[var(--muted)] line-clamp-2">{n.body}</p>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <NotificationBell />
 
             {!user ? (
               <div className="hidden sm:flex items-center gap-2 shrink-0">
@@ -268,7 +206,7 @@ export function PublicLayout() {
                   </Button>
                 </Link>
                 <Link to="/login?mode=register">
-                  <Button variant="secondary" size="sm" className="!bg-[#EA580C] !text-white hover:!bg-[#C2410C]">
+                  <Button variant="secondary" size="sm">
                     {t('nav.register')}
                   </Button>
                 </Link>
@@ -285,7 +223,6 @@ export function PublicLayout() {
                   type="button"
                   onClick={() => {
                     setProfileOpen((p) => !p);
-                    setBellOpen(false);
                   }}
                   aria-label="Open account menu"
                   className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-2.5 pr-1 hover:border-[var(--primary)] cursor-pointer"
@@ -418,7 +355,9 @@ export function PublicLayout() {
 
             <div className="md:col-span-2 space-y-2 text-xs text-[var(--text)]">
               <Link to="/about" className="block hover:text-[var(--primary)]">{t('footer.about')}</Link>
-              <Link to="/pricing" className="block hover:text-[var(--primary)]">Pricing & Plans</Link>
+              {featureFlags.paidPlans && (
+                <Link to="/pricing" className="block hover:text-[var(--primary)]">Pricing & Plans</Link>
+              )}
               <Link to="/for-employers" className="block hover:text-[var(--primary)]">{t('footer.employerHome')}</Link>
               <Link to="/blog" className="block hover:text-[var(--primary)]">Career Blog</Link>
               <Link to="/contact" className="block hover:text-[var(--primary)]">Contact & {t('footer.credits')}</Link>

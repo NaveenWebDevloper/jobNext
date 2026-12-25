@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
-import { getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
+import { getAuthorizedCompanyContext, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { billingService } from './billing.service';
@@ -26,6 +26,7 @@ billingRouter.post(
   '/purchase',
   requireAuth,
   requireRole('employer', 'agency', 'admin'),
+  requireVerifiedCompany(),
   asyncHandler(async (req, res) => {
     const { companyId } = await getAuthorizedCompanyContext(req, req.body?.companyId);
     const { planName, basePriceInr, credits } = req.body || {};

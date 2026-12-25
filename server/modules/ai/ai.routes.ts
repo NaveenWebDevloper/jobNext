@@ -9,40 +9,185 @@ function getGeminiClient() {
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
-  return new GoogleGenAI({
+  const client = new GoogleGenAI({
     apiKey,
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
+  const origCreate = client.interactions.create.bind(client.interactions);
+  client.interactions.create = ((...args: Parameters<typeof origCreate>) =>
+    Promise.race([
+      origCreate(...args),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Gemini request timeout')), 8000)
+      ),
+    ])) as typeof origCreate;
+  return client;
+}
+
+interface StructuredJdFields {
+  overview: string;
+  responsibilities: string[];
+  requirements: string[];
+  benefits: string[];
+  safetyNote: string;
+}
+
+function cleanBullet(line: string): string {
+  return line.replace(/^[\s•*\-–—]+/, '').trim();
+}
+
+function formatStructuredJd(fields: StructuredJdFields, language?: string): string {
+  const isTe = language === 'te';
+  const parts: string[] = [];
+  if (fields.overview.trim()) {
+    parts.push(fields.overview.trim());
+  }
+  const resp = fields.responsibilities.map(cleanBullet).filter(Boolean);
+  if (resp.length > 0) {
+    parts.push(
+      `${isTe ? 'ప్రధాన బాధ్యతలు:' : 'Key Responsibilities:'}\n${resp.map((r) => `• ${r}`).join('\n')}`
+    );
+  }
+  const reqs = fields.requirements.map(cleanBullet).filter(Boolean);
+  if (reqs.length > 0) {
+    parts.push(
+      `${isTe ? 'అవసరమైన అర్హతలు & నైపుణ్యాలు:' : 'Requirements & Qualifications:'}\n${reqs.map((r) => `• ${r}`).join('\n')}`
+    );
+  }
+  const bens = fields.benefits.map(cleanBullet).filter(Boolean);
+  if (bens.length > 0) {
+    parts.push(
+      `${isTe ? 'ప్రయోజనాలు & సౌకర్యాలు:' : 'Perks & Benefits:'}\n${bens.map((b) => `• ${b}`).join('\n')}`
+    );
+  }
+  if (fields.safetyNote.trim()) {
+    parts.push(`${isTe ? 'ముఖ్య గమనిక:' : 'Important Note:'}\n${fields.safetyNote.trim()}`);
+  }
+  return parts.join('\n\n');
+}
+
+function buildFallbackStructuredJd(params: {
+  title: string;
+  sector?: string;
+  district?: string;
+  experience?: string;
+  salary?: string;
+  qualification?: string;
+  workMode?: string;
+  jobType?: string;
+  language?: string;
+}): { structured: StructuredJdFields; skills: string[] } {
+  const {
+    title,
+    sector = 'General',
+    district = 'Hyderabad',
+    experience = '0-3 years',
+    salary = 'Competitive monthly package',
+    qualification = 'Relevant degree, diploma, or trade certification',
+    workMode = 'onsite',
+    jobType = 'full-time',
+    language,
+  } = params;
+
+  if (language === 'te') {
+    return {
+      structured: {
+        overview: `${district} ప్రాంతంలో ${sector} విభాగంలో ${title} (${jobType}, ${workMode}) ఉద్యోగానికి అభ్యర్థులను ఆహ్వానిస్తున్నాము. అనుభవం: ${experience}. జీతం: ${salary}.`,
+        responsibilities: [
+          `${title} కు సంబంధించిన రోజువారీ పనులను నాణ్యతతో నిర్వహించడం`,
+          'టీమ్ సభ్యులు మరియు సూపర్‌వైజర్లతో సమన్వయం చేసుకోవడం',
+          'పని పురోగతి మరియు రికార్డులను సమయానికి అప్‌డేట్ చేయడం',
+          'భద్రత మరియు సంస్థ నియమాలను పాటించడం',
+        ],
+        requirements: [
+          `${experience} అనుభవం (ఫ్రెషర్లు కూడా దరఖాస్తు చేసుకోవచ్చు)`,
+          `విద్యార్హత: ${qualification}`,
+          'తెలుగు మరియు ప్రాథమిక ఇంగ్లీష్ భాషా పరిజ్ఞానం',
+          'సమయపాలన మరియు టీమ్‌వర్క్ నైపుణ్యాలు',
+        ],
+        benefits: [
+          'ప్రతి నెల సమయానికి జీతం చెల్లింపు',
+          'శిక్షణ మరియు కెరీర్ ఎదుగుదలకు అవకాశం',
+        ],
+        safetyNote:
+          'JobzNext మరియు సంస్థ నియామక ప్రక్రియలో ఎలాంటి రిజిస్ట్రేషన్ లేదా ప్లేస్‌మెంట్ రుసుము వసూలు చేయవు.',
+      },
+      skills: ['Communication', 'Time Management', 'Domain Knowledge', 'Teamwork'],
+    };
+  }
+
+  return {
+    structured: {
+      overview: `We are hiring a dedicated ${title} (${jobType}, ${workMode}) in the ${sector} sector to join our team in ${district}. Compensation: ${salary} for candidates with ${experience} of experience.`,
+      responsibilities: [
+        `Execute core ${title} duties with high quality, accuracy, and accountability`,
+        'Collaborate closely with cross-functional team members and local leads',
+        'Follow operational workflows, quality benchmarks, and safety guidelines',
+        'Troubleshoot daily issues proactively and report progress on schedule',
+      ],
+      requirements: [
+        `${experience} of relevant hands-on or practical experience`,
+        `Minimum qualification: ${qualification}`,
+        'Strong problem-solving ability, reliability, and clear communication skills',
+        'Willingness to work from the specified location and collaborate in a team',
+      ],
+      benefits: [
+        `Transparent compensation package (${salary}) paid on time`,
+        'Structured onboarding, skill development, and growth opportunities',
+      ],
+      safetyNote:
+        'JobzNext and the hiring employer do not charge any fee at any stage of the recruitment process. Do not pay anyone for registration, interviews, or job placement.',
+    },
+    skills: ['Communication', 'Time Management', 'Domain Knowledge', 'Teamwork'],
+  };
 }
 
 aiRouter.post('/job-description', async (req, res) => {
-  const { title, sector, district, experience, salary, language } = req.body || {};
+  const { title, sector, district, experience, salary, qualification, workMode, jobType, language } =
+    req.body || {};
   if (!title) {
     res.status(400).json({ error: 'Job title is required.' });
     return;
   }
 
+  const fallback = buildFallbackStructuredJd({
+    title: String(title),
+    sector: sector ? String(sector) : undefined,
+    district: district ? String(district) : undefined,
+    experience: experience ? String(experience) : undefined,
+    salary: salary ? String(salary) : undefined,
+    qualification: qualification ? String(qualification) : undefined,
+    workMode: workMode ? String(workMode) : undefined,
+    jobType: jobType ? String(jobType) : undefined,
+    language: language ? String(language) : undefined,
+  });
+
   const ai = getGeminiClient();
   if (!ai) {
     res.json({
       source: 'mock',
-      description:
-        language === 'te'
-          ? `${title} (${sector || 'Multi-sector'}) ఉద్యోగం ${district || 'హైదరాబాద్'}లో అందుబాటులో ఉంది. అనుభవం: ${experience || '0-3 సంవత్సరాలు'}. జీతం: ${salary || '₹18,000 - ₹32,000/నెల'}. దరఖాస్తు చేయడానికి ఎలాంటి రుసుము లేదు.`
-          : `We are hiring a dedicated ${title} for our ${sector || 'growing'} team in ${district || 'Hyderabad'}. Experience: ${experience || '0-3 years'}. Compensation: ${salary || 'Competitive monthly package'}.\n\nKey Responsibilities:\n• Handle day-to-day operations with quality and safety standards\n• Collaborate with local supervisors and cross-functional teams\n• Maintain accurate records and timely delivery\n\nNote: JobzNext employers never charge candidates any registration or placement fee.`,
-      skills: ['Communication', 'Time Management', 'Domain Knowledge', 'Teamwork'],
+      description: formatStructuredJd(fallback.structured, language),
+      structured: fallback.structured,
+      skills: fallback.skills,
     });
     return;
   }
 
   try {
-    const prompt = `Write a clear, trustworthy job description for a regional Andhra Pradesh / Telangana job portal (JobzNext) in ${language === 'te' ? 'Telugu' : 'English'}.
+    const prompt = `Write a clear, structured, trustworthy job description for a regional Andhra Pradesh / Telangana job portal (JobzNext) in ${language === 'te' ? 'Telugu' : 'English'}.
 Role: ${title}
 Sector: ${sector || 'General'}
-Location: ${district || 'Hyderabad'}
+Location: ${district || 'Hyderabad'}, AP/TS
+Job Type: ${jobType || 'full-time'} (${workMode || 'onsite'})
+Qualification: ${qualification || 'Relevant qualification'}
 Experience: ${experience || '0-3 years'}
 Salary: ${salary || 'Market standard'}
-Include responsibilities, requirements, and a brief note that no fee is charged. Return JSON with keys "description" (string) and "skills" (array of 4-6 short skill strings).`;
+Return JSON with:
+- "overview": 2 concise sentences introducing the role, location, experience, and salary.
+- "responsibilities": 4-6 concise action-oriented bullet strings (no bullet symbol prefixes).
+- "requirements": 4-6 clear qualification, skill, and experience bullet strings (no bullet symbol prefixes).
+- "benefits": 2-3 practical perks or growth benefits (no bullet symbol prefixes).
+- "skills": 4-6 short skill keywords.`;
 
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
@@ -54,21 +199,56 @@ Include responsibilities, requirements, and a brief note that no fee is charged.
         schema: {
           type: 'object',
           properties: {
-            description: { type: 'string' },
+            overview: { type: 'string' },
+            responsibilities: { type: 'array', items: { type: 'string' } },
+            requirements: { type: 'array', items: { type: 'string' } },
+            benefits: { type: 'array', items: { type: 'string' } },
             skills: { type: 'array', items: { type: 'string' } },
           },
-          required: ['description', 'skills'],
+          required: ['overview', 'responsibilities', 'requirements', 'skills'],
         },
       },
     });
-    const parsed = JSON.parse(interaction.output_text || '{}');
-    res.json({ source: 'gemini', ...parsed });
+    const parsed = JSON.parse(interaction.output_text || '{}') as Partial<StructuredJdFields> & {
+      skills?: string[];
+    };
+    const structured: StructuredJdFields = {
+      overview:
+        typeof parsed.overview === 'string' && parsed.overview.trim()
+          ? parsed.overview.trim()
+          : fallback.structured.overview,
+      responsibilities:
+        Array.isArray(parsed.responsibilities) && parsed.responsibilities.length > 0
+          ? parsed.responsibilities.map(String)
+          : fallback.structured.responsibilities,
+      requirements:
+        Array.isArray(parsed.requirements) && parsed.requirements.length > 0
+          ? parsed.requirements.map(String)
+          : fallback.structured.requirements,
+      benefits:
+        Array.isArray(parsed.benefits) && parsed.benefits.length > 0
+          ? parsed.benefits.map(String)
+          : fallback.structured.benefits,
+      safetyNote: fallback.structured.safetyNote,
+    };
+    const skills =
+      Array.isArray(parsed.skills) && parsed.skills.length > 0
+        ? parsed.skills.map(String)
+        : fallback.skills;
+
+    res.json({
+      source: 'gemini',
+      description: formatStructuredJd(structured, language),
+      structured,
+      skills,
+    });
   } catch (err) {
     res.json({
       source: 'mock',
       fallbackReason: err instanceof Error ? err.message : 'Gemini unavailable',
-      description: `Role: ${title} in ${district || 'Hyderabad'} (${sector || 'General'}). Experience: ${experience || '0-3 yrs'}. Competitive pay (${salary || 'As per industry'}). Apply directly without any fees.`,
-      skills: ['Domain Expertise', 'Telugu/English', 'Teamwork', 'Reliability'],
+      description: formatStructuredJd(fallback.structured, language),
+      structured: fallback.structured,
+      skills: fallback.skills,
     });
   }
 });

@@ -27,6 +27,7 @@ const ApplicationSchema = new Schema(
     interviewSlot: { type: Schema.Types.Mixed },
     interviewSchedule: { type: Schema.Types.Mixed },
     employerNotes: { type: String },
+    recruiterRating: { type: Number, min: 1, max: 5 },
     timeline: { type: [Schema.Types.Mixed], default: [] },
     appliedAt: { type: String, default: () => new Date().toISOString(), index: true },
     updatedAt: { type: String, default: () => new Date().toISOString() },

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  Bell,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -23,6 +24,7 @@ import {
 import type { AdminSubRole } from '../types';
 import { useApp } from '../store/AppContext';
 import { BrandLogo } from '../components/BrandLogo';
+import { NotificationBell } from '../components/NotificationBell';
 import { Avatar, Button } from '../components/ui';
 
 const ADMIN_PERMISSIONS: Record<AdminSubRole, string[]> = {
@@ -35,7 +37,7 @@ const ADMIN_PERMISSIONS: Record<AdminSubRole, string[]> = {
 };
 
 export function AdminLayout() {
-  const { user, logout, darkMode, toggleDarkMode } = useApp();
+  const { user, logout, darkMode, toggleDarkMode, unreadCount, featureFlags } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const [globalSearch, setGlobalSearch] = useState('');
@@ -71,8 +73,9 @@ export function AdminLayout() {
     { key: 'payments', to: '/admin/payments', label: 'Payments & CRM', icon: CreditCard },
     { key: 'reports', to: '/admin/reports', label: 'Reports', icon: BarChart3 },
     { key: 'support', to: '/admin/support', label: 'Support & Fraud', icon: LifeBuoy },
+    { key: 'notifications', to: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { key: 'settings', to: '/admin/settings', label: 'Settings & Audit', icon: Settings },
-  ].filter((m) => allowed.includes(m.key));
+  ].filter((m) => (m.key === 'notifications' || allowed.includes(m.key)) && (featureFlags.paidPlans || m.key !== 'payments'));
 
   const activeItem = menu.find((m) =>
     m.end ? location.pathname === m.to : location.pathname.startsWith(m.to)
@@ -93,7 +96,7 @@ export function AdminLayout() {
               {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </button>
             <Link to="/admin" className="font-bold text-sm tracking-tight text-white whitespace-nowrap">
-              JobzNext <span className="text-amber-400">Admin Console</span>
+              JobzNext <span className="text-[#FF8A00]">Admin Console</span>
             </Link>
             <span className="hidden sm:inline-block rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-slate-300 border border-slate-700">
               {subRole.replace('_', ' ')}
@@ -113,7 +116,7 @@ export function AdminLayout() {
                   }
                 }}
                 placeholder="Search users, jobs, IDs..."
-                className="w-72 rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-blue-400 focus:outline-none"
+                className="w-72 rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-[#0088FF] focus:outline-none"
               />
             </div>
             <Link
@@ -130,6 +133,7 @@ export function AdminLayout() {
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+            <NotificationBell darkHeader />
             {user && <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />}
             <Button
               variant="ghost"

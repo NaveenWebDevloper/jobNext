@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
-import { requireRecruiterPermission } from '../../core/middleware/companyAccess';
+import { requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { userService } from '../users/user.service';
 import { recruiterService } from './recruiter.service';
 
 export const recruiterRouter = Router();
+
+recruiterRouter.use(requireAuth, requireVerifiedCompany());
 
 async function getRecruiterCompanyId(userId: string): Promise<string | undefined> {
   const user = await userService.findById(userId);
@@ -41,7 +43,7 @@ recruiterRouter.post(
   requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req.auth!.userId);
-    res.json(await recruiterService.searchCandidates(req.body || {}, companyId));
+    res.json(await recruiterService.searchCandidates(req.body || {}, companyId, req.auth!.userId));
   })
 );
 
@@ -87,7 +89,7 @@ recruiterRouter.get(
   requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req.auth!.userId);
-    res.json(await recruiterService.getJobRecommendations(String(req.params.jobId), companyId));
+    res.json(await recruiterService.getJobRecommendations(String(req.params.jobId), companyId, req.auth!.userId));
   })
 );
 

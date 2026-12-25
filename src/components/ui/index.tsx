@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { X, AlertCircle, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 
@@ -22,7 +23,7 @@ export function Button({
   }[size];
   const variants = {
     primary: 'bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] shadow-xs',
-    secondary: 'bg-[var(--accent)] text-slate-950 hover:brightness-95',
+    secondary: 'bg-gradient-to-r from-[#FF7A00] via-[#FF5500] to-[#E03500] text-white hover:brightness-95 shadow-xs',
     outline: 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)] hover:text-[var(--primary)]',
     ghost: 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]',
     danger: 'bg-[var(--danger)] text-white hover:brightness-95',
@@ -121,7 +122,7 @@ export function Badge({
     neutral: 'bg-[var(--surface-muted)] text-[var(--muted)] border border-[var(--border)]',
     primary: 'bg-[var(--primary-soft)] text-[var(--primary)]',
     success: 'bg-[var(--success-soft)] text-[var(--success)]',
-    warning: 'bg-[var(--accent-soft)] text-amber-700 dark:text-amber-300',
+    warning: 'bg-[var(--accent-soft)] text-orange-700 dark:text-orange-300',
     danger: 'bg-[var(--danger-soft)] text-[var(--danger)]',
     info: 'bg-[var(--info-soft)] text-[var(--info)]',
   }[tone];
@@ -162,7 +163,7 @@ export function Chip({
 
 export function Avatar({
   initials,
-  color = '#275DF5',
+  color = '#0052CC',
   size = 'md',
   src,
   alt,
@@ -359,26 +360,73 @@ export function ProgressBar({ value, max = 100 }: { value: number; max?: number 
 
 export function ToastContainer() {
   const { toasts, dismissToast } = useApp();
+  const navigate = useNavigate();
   if (toasts.length === 0) return null;
+
+  const toneConfig = {
+    success: {
+      border: 'border-l-4 border-l-emerald-500',
+      icon: <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />,
+    },
+    info: {
+      border: 'border-l-4 border-l-[var(--primary)]',
+      icon: <Info className="h-4 w-4 text-[var(--primary)] shrink-0 mt-0.5" />,
+    },
+    warning: {
+      border: 'border-l-4 border-l-amber-500',
+      icon: <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />,
+    },
+    danger: {
+      border: 'border-l-4 border-l-red-500',
+      icon: <AlertCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />,
+    },
+  };
+
   return (
-    <div className="fixed bottom-20 right-4 z-[60] flex max-w-sm flex-col gap-2 md:bottom-5">
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-medium text-[var(--text)] shadow-lg"
-        >
-          <span>{t.title}</span>
-          <button
-            type="button"
-            onClick={() => dismissToast(t.id)}
-            aria-label="Dismiss notification"
-            className="text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+    <div className="fixed bottom-20 right-4 z-[60] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0 md:bottom-5">
+      {toasts.map((t) => {
+        const cfg = toneConfig[t.tone] || toneConfig.info;
+        return (
+          <div
+            key={t.id}
+            role="status"
+            className={`flex items-start justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--text)] shadow-xl transition-all ${cfg.border}`}
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      ))}
+            <div
+              className={`flex items-start gap-2.5 min-w-0 flex-1 ${t.link ? 'cursor-pointer' : ''}`}
+              onClick={() => {
+                if (t.link) {
+                  navigate(t.link);
+                  dismissToast(t.id);
+                }
+              }}
+            >
+              {cfg.icon}
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-xs leading-snug">{t.title}</p>
+                {t.body && (
+                  <p className="mt-0.5 text-[11px] text-[var(--muted)] line-clamp-2 leading-relaxed">
+                    {t.body}
+                  </p>
+                )}
+                {t.link && (
+                  <span className="mt-1 inline-block text-[11px] font-semibold text-[var(--primary)] hover:underline">
+                    View details →
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              aria-label="Dismiss notification"
+              className="text-[var(--muted)] hover:text-[var(--text)] cursor-pointer shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -338,6 +338,39 @@ export const companiesService = {
     });
   },
 
+  async listDocuments(id: string): Promise<(CandidateDocumentItem & { docType?: string })[]> {
+    return apiRequest(`/companies/${id}/documents`);
+  },
+
+  async submitVerification(
+    id: string,
+    payload: {
+      name: string;
+      sector?: string;
+      size?: string;
+      state?: 'AP' | 'TS';
+      district?: string;
+      website?: string;
+      description?: string;
+      perks?: string[];
+      logoUrl?: string;
+      logoInitials?: string;
+      logoColor?: string;
+      gstin?: string;
+      cin?: string;
+      pan?: string;
+      address?: string;
+      officeLat?: number;
+      officeLng?: number;
+      verificationDocs?: { id: string; documentId?: string; name: string; docType?: string; uploadedAt?: string }[];
+    }
+  ): Promise<Company> {
+    return apiRequest(`/companies/${id}/submit-verification`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async submitReview(review: Omit<CompanyReview, 'id' | 'createdAt'>): Promise<CompanyReview> {
     return apiRequest('/cms/reviews', {
       method: 'POST',
@@ -376,10 +409,32 @@ export const applicationsService = {
     return apiRequest(`/applications/employer?companyId=${companyId}`);
   },
 
+  async getEmployerPipeline(
+    companyId: string,
+    jobId?: string
+  ): Promise<import('../types').EmployerPipelineResponse> {
+    const qs = new URLSearchParams({ companyId });
+    if (jobId) qs.set('jobId', jobId);
+    return apiRequest(`/applications/employer/pipeline?${qs.toString()}`);
+  },
+
+  async bulkUpdateStatus(
+    applicationIds: string[],
+    status: ApplicationStatus,
+    notes?: string
+  ): Promise<{ updatedCount: number }> {
+    return apiRequest('/applications/bulk-status', {
+      method: 'PATCH',
+      body: JSON.stringify({ applicationIds, status, employerNotes: notes }),
+    });
+  },
+
   async updateApplicationStatus(
     appId: string,
-    status: ApplicationStatus,
-    extras?: string | { interview?: Application['interviewSlot']; notes?: string }
+    status: ApplicationStatus | undefined,
+    extras?:
+      | string
+      | { interview?: Application['interviewSlot']; notes?: string; rating?: number }
   ): Promise<Application> {
     const normalized =
       typeof extras === 'string' ? { notes: extras } : extras;
@@ -389,6 +444,7 @@ export const applicationsService = {
         status,
         employerNotes: normalized?.notes,
         interviewSchedule: normalized?.interview,
+        recruiterRating: normalized?.rating,
       }),
     });
   },
@@ -419,12 +475,42 @@ export const alertsService = {
 };
 
 export const notificationsService = {
-  async listNotifications(_userId: string): Promise<NotificationItem[]> {
-    return apiRequest('/messaging/notifications');
+  async listNotifications(
+    _userId: string,
+    opts?: { since?: string; unreadOnly?: boolean; type?: string; limit?: number }
+  ): Promise<NotificationItem[]> {
+    const params = new URLSearchParams();
+    if (opts?.since) params.set('since', opts.since);
+    if (opts?.unreadOnly) params.set('unreadOnly', 'true');
+    if (opts?.type && opts.type !== 'all') params.set('type', opts.type);
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return apiRequest(`/messaging/notifications${qs ? `?${qs}` : ''}`);
+  },
+
+  async markRead(notificationId: string): Promise<void> {
+    await apiRequest(`/messaging/notifications/${notificationId}/read`, { method: 'POST' });
   },
 
   async markAllRead(_userId: string): Promise<void> {
     await apiRequest('/messaging/notifications/read-all', { method: 'POST' });
+  },
+
+  async deleteNotification(notificationId: string): Promise<void> {
+    await apiRequest(`/messaging/notifications/${notificationId}`, { method: 'DELETE' });
+  },
+
+  async updatePreferences(
+    prefs: Partial<import('../types').NotificationPreferences>
+  ): Promise<import('../types').User> {
+    return apiRequest('/users/me/notification-preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(prefs),
+    });
+  },
+
+  async listEmailLogs(limit = 50): Promise<Record<string, unknown>[]> {
+    return apiRequest(`/messaging/notifications/email-logs?limit=${limit}`);
   },
 
   async listThreads(_userId: string, _role: UserRole): Promise<MessageThread[]> {
@@ -1143,6 +1229,8 @@ export const candidateService = {
     dataBase64: string;
     expiryDate?: string;
     sharedWithApplied?: boolean;
+    companyId?: string;
+    docType?: string;
   }): Promise<CandidateDocumentItem> {
     return apiRequest('/candidate/documents', {
       method: 'POST',
@@ -1166,6 +1254,21 @@ export const candidateService = {
 
   async getSignedDownloadUrl(id: string): Promise<{ url: string; expiresAt: string }> {
     return apiRequest(`/candidate/documents/${id}/signed-url`);
+  },
+
+  async getPerformance(days: 7 | 30 | 90 = 7): Promise<import('../types').CandidatePerformanceData> {
+    return apiRequest(`/candidate/performance?days=${days}`);
+  },
+
+  async refreshProfileFreshness(): Promise<{ ok: boolean; updatedAt: string; xpAwarded: number }> {
+    return apiRequest('/candidate/performance/refresh-profile', { method: 'POST' });
+  },
+
+  async shareInterest(jobId: string): Promise<{ ok: boolean; alreadyInterested: boolean }> {
+    return apiRequest('/candidate/performance/share-interest', {
+      method: 'POST',
+      body: JSON.stringify({ jobId }),
+    });
   },
 };
 

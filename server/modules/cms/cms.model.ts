@@ -47,7 +47,7 @@ const PromoBannerSchema = new Schema(
     ctaLink: { type: String, default: '/jobs' },
     placement: { type: String, default: 'home_top' },
     active: { type: Boolean, default: true },
-    bgColor: { type: String, default: '#275DF5' },
+    bgColor: { type: String, default: '#0052CC' },
     isAdvertisement: { type: Boolean, default: false },
     advertiserName: { type: String, default: '' },
     impressions: { type: Number, default: 0 },

@@ -1,16 +1,32 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import type { UserRole } from '../types';
+import type { User, UserRole } from '../types';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Skeleton } from './ui';
+
+export function getPostLoginRoute(user: User): string {
+  if (user.role === 'admin') return '/admin';
+  if (user.role === 'employer' || user.role === 'agency' || user.role === 'recruiter') {
+    const cs = user.companyStatus;
+    if (!cs) return '/employer/onboarding';
+    if (cs.verificationStatus === 'approved') return '/employer';
+    if (!cs.onboardingSubmitted || cs.verificationStatus === 'needs_info') {
+      return '/employer/onboarding';
+    }
+    return '/employer/pending-approval';
+  }
+  return '/dashboard';
+}
 
 export function RoleGuard({
   allowedRoles,
   redirectTo = '/login',
+  requireVerifiedCompany = false,
   children,
 }: {
   allowedRoles: UserRole[];
   redirectTo?: string;
+  requireVerifiedCompany?: boolean;
   children: React.ReactNode;
 }) {
   const { user, authLoading } = useApp();
@@ -40,9 +56,18 @@ export function RoleGuard({
   }
 
   if (!allowedRoles.includes(user.role)) {
-    const fallback =
-      user.role === 'admin' ? '/admin' : user.role === 'employer' || user.role === 'agency' ? '/employer' : '/dashboard';
-    return <Navigate to={fallback} replace />;
+    return <Navigate to={getPostLoginRoute(user)} replace />;
+  }
+
+  if (
+    requireVerifiedCompany &&
+    ['employer', 'agency', 'recruiter'].includes(user.role) &&
+    user.companyStatus?.verificationStatus !== 'approved'
+  ) {
+    const target = getPostLoginRoute(user);
+    if (location.pathname !== target) {
+      return <Navigate to={target} replace />;
+    }
   }
 
   return <>{children}</>;

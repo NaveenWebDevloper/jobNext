@@ -12,6 +12,9 @@ function getTransporter(): Transporter | null {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_PORT === 465,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
       auth: {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS,
@@ -40,16 +43,25 @@ export async function sendPasswordResetEmail(
     to: toEmail,
     subject: 'Reset your JobzNext password',
     html: `
-      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;">
-        <h2 style="color:#275DF5;">JobzNext Password Reset</h2>
-        <p>Hi ${name || 'there'},</p>
-        <p>We received a request to reset your JobzNext password. Click the button below to choose a new password. This link expires in <strong>15 minutes</strong>.</p>
-        <p style="margin:24px 0;">
-          <a href="${resetUrl}" style="background:#275DF5;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;">
-            Reset Password
-          </a>
-        </p>
-        <p style="font-size:12px;color:#666;">If you didn't request this, you can safely ignore this email.</p>
+      <div style="background:#f4f7fb;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+        <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+          <div style="height:5px;background:#0052CC;background-image:linear-gradient(90deg,#0044AD 0%,#0088FF 48%,#FFA800 72%,#FF5500 88%,#DC1E00 100%);"></div>
+          <div style="padding:16px 24px;border-bottom:1px solid #e2e8f0;">
+            <span style="font-size:20px;font-weight:800;letter-spacing:-0.03em;"><span style="color:#0052CC;">Jobz</span><span style="color:#FF5500;">Next</span></span>
+            <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#212B3B;margin-top:2px;">Right Career</div>
+          </div>
+          <div style="padding:24px;color:#182233;">
+            <h2 style="color:#182233;margin-top:0;">Password Reset</h2>
+            <p>Hi ${name || 'there'},</p>
+            <p>We received a request to reset your JobzNext password. Click the button below to choose a new password. This link expires in <strong>15 minutes</strong>.</p>
+            <p style="margin:24px 0;">
+              <a href="${resetUrl}" style="display:inline-block;background:#0052CC;background-image:linear-gradient(135deg,#0052CC,#0077E6);color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold;">
+                Reset Password
+              </a>
+            </p>
+            <p style="font-size:12px;color:#64748b;">If you didn't request this, you can safely ignore this email.</p>
+          </div>
+        </div>
       </div>
     `,
   });
@@ -61,29 +73,48 @@ export async function sendNotificationEmail(
   toEmail: string,
   subject: string,
   heading: string,
-  bodyHtml: string
-): Promise<{ sentViaSmtp: boolean }> {
+  bodyHtml: string,
+  options?: { fullHtml?: string }
+): Promise<{ sentViaSmtp: boolean; messageId?: string; error?: string }> {
   const tx = getTransporter();
   if (!tx) {
     console.info(`[Notification Mailer] (dev) To: ${toEmail} | Subject: ${subject}`);
     return { sentViaSmtp: false };
   }
 
-  await tx.sendMail({
-    from: env.SMTP_FROM,
-    to: toEmail,
-    subject,
-    html: `
-      <div style="font-family:sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-        <h2 style="color:#275DF5;margin-top:0;">${heading}</h2>
-        <div style="color:#1e293b;font-size:14px;line-height:1.6;">${bodyHtml}</div>
-        <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
-        <p style="font-size:11px;color:#64748b;">JobzNext · Never pay any money for interviews or job offers.</p>
+  const html =
+    options?.fullHtml ||
+    `
+      <div style="background:#f4f7fb;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+        <div style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+          <div style="height:5px;background:#0052CC;background-image:linear-gradient(90deg,#0044AD 0%,#0088FF 48%,#FFA800 72%,#FF5500 88%,#DC1E00 100%);"></div>
+          <div style="padding:16px 24px;border-bottom:1px solid #e2e8f0;">
+            <span style="font-size:20px;font-weight:800;letter-spacing:-0.03em;"><span style="color:#0052CC;">Jobz</span><span style="color:#FF5500;">Next</span></span>
+            <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#212B3B;margin-top:2px;">Right Career</div>
+          </div>
+          <div style="padding:24px;">
+            <h2 style="color:#182233;margin-top:0;">${heading}</h2>
+            <div style="color:#334155;font-size:14px;line-height:1.6;">${bodyHtml}</div>
+            <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
+            <p style="font-size:11px;color:#64748b;">JobzNext · Right Career · Never pay any money for interviews or job offers.</p>
+          </div>
+        </div>
       </div>
-    `,
-  });
+    `;
 
-  return { sentViaSmtp: true };
+  try {
+    const info = await tx.sendMail({
+      from: env.SMTP_FROM,
+      to: toEmail,
+      subject,
+      html,
+    });
+    return { sentViaSmtp: true, messageId: info.messageId };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[Notification Mailer] Failed sending to ${toEmail}:`, msg);
+    return { sentViaSmtp: false, error: msg };
+  }
 }
 
 export async function sendSmsNotification(

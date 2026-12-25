@@ -3,6 +3,8 @@ import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { ApplicationModel } from '../applications/application.model';
 import { CompanyModel } from '../companies/company.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { UserModel } from '../users/user.model';
 import { MessageThreadModel, NotificationModel } from './messaging.model';
 
@@ -178,44 +180,94 @@ export const messagingService = {
       message: msg,
     });
 
+    const isSenderSeeker = senderId === String(t.seekerId);
+    const senderLabel = isSenderSeeker
+      ? String(t.seekerName || 'Candidate')
+      : String(t.companyName || 'Recruiter');
+    const jobLabel = String(t.jobTitle || t.companyName || 'Chat');
+
     for (const rid of recipientIds) {
-      eventBus.emitNotification({
-        userId: rid,
-        title: `New message: ${t.jobTitle || t.companyName || 'Chat'}`,
-        body: trimmed.slice(0, 120),
+      const linkPath =
+        rid === String(t.seekerId)
+          ? '/dashboard/messages'
+          : `/employer/messages?threadId=${threadId}`;
+      await notificationService.notifyUsers({
+        userIds: [rid],
+        eventKey: 'message.new',
+        category: 'messages',
         type: 'message',
-        link: rid === String(t.seekerId) ? '/dashboard/messages' : `/employer/messages?threadId=${threadId}`,
+        soundCue: 'default',
+        title: `New message: ${jobLabel}`,
+        body: `${senderLabel}: ${trimmed.slice(0, 120)}`,
+        link: linkPath,
+        dedupeKey: `msg_thread_${threadId}_${rid}`,
+        emailDedupeWindowMs: 10 * 60 * 1000,
+        email: (recipient) =>
+          emailTemplates.newMessage(
+            String(recipient.name || 'there'),
+            senderLabel,
+            jobLabel,
+            trimmed.slice(0, 280),
+            linkPath
+          ),
       });
     }
 
     return clean(updated as Record<string, unknown>);
   },
 
-  async listNotifications(userId: string) {
-    const items = await NotificationModel.find({ userId })
+  async listNotifications(
+    userId: string,
+    opts?: { since?: string; unreadOnly?: boolean; type?: string; limit?: number }
+  ) {
+    const query: Record<string, unknown> = { userId };
+    if (opts?.since) query.createdAt = { $gt: opts.since };
+    if (opts?.unreadOnly) query.read = false;
+    if (opts?.type && opts.type !== 'all') query.type = opts.type;
+
+    const limit = Math.min(100, Math.max(1, opts?.limit || 50));
+    const items = await NotificationModel.find(query)
       .sort({ createdAt: -1 })
-      .limit(50)
+      .limit(limit)
       .lean();
     return items.map((n) => clean(n as Record<string, unknown>));
   },
 
-  async markRead(id: string) {
-    await NotificationModel.updateOne({ id }, { $set: { read: true } });
+  async markRead(id: string, userId?: string) {
+    const query: Record<string, unknown> = { id };
+    if (userId) query.userId = userId;
+    await NotificationModel.updateOne(query, {
+      $set: { read: true, readAt: new Date().toISOString() },
+    });
     return { ok: true };
   },
 
   async markAllRead(userId: string) {
-    await NotificationModel.updateMany({ userId, read: false }, { $set: { read: true } });
+    await NotificationModel.updateMany(
+      { userId, read: false },
+      { $set: { read: true, readAt: new Date().toISOString() } }
+    );
+    return { ok: true };
+  },
+
+  async deleteNotification(id: string, userId: string) {
+    await NotificationModel.deleteOne({ id, userId });
     return { ok: true };
   },
 };
 
 eventBus.onNotification((payload) => {
+  const id = payload.id || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const createdAt = payload.createdAt || new Date().toISOString();
   NotificationModel.create({
-    id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    id,
     ...payload,
     read: false,
-    createdAt: new Date().toISOString(),
-  }).catch((err) => console.error('[NotificationEventBus Error]', err));
+    createdAt,
+  })
+    .then(() => {
+      eventBus.emitNotificationPush({ ...payload, id, createdAt });
+    })
+    .catch((err) => console.error('[NotificationEventBus Error]', err));
 });
 

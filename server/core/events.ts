@@ -16,11 +16,16 @@ export interface AuditEventPayload {
 }
 
 export interface NotificationEventPayload {
+  id?: string;
   userId: string;
   title: string;
   body: string;
   type: 'application' | 'job' | 'system' | 'message' | 'interview' | 'alert' | 'promo';
   link?: string;
+  eventKey?: string;
+  priority?: 'normal' | 'high';
+  soundCue?: 'default' | 'success' | 'alert';
+  createdAt?: string;
 }
 
 export interface RealtimeMessagePayload {
@@ -44,6 +49,14 @@ class DomainEventBus extends EventEmitter {
 
   onNotification(listener: (payload: NotificationEventPayload) => void | Promise<void>) {
     this.on('notification.create', listener);
+  }
+
+  emitNotificationPush(payload: NotificationEventPayload) {
+    this.emit('notification.push', payload);
+  }
+
+  onNotificationPush(listener: (payload: NotificationEventPayload) => void | Promise<void>) {
+    this.on('notification.push', listener);
   }
 
   emitMessage(payload: RealtimeMessagePayload) {

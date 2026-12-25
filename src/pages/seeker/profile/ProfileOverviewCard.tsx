@@ -33,6 +33,9 @@ export function ProfileOverviewCard({
     (p?.seekerCategory === 'fresher' ? 'fresher' : 'employed');
   const visibility =
     p?.privacySettings?.profileVisibility || p?.privacyMode || 'all';
+  const showPhone = p?.privacySettings?.showPhone !== false;
+  const showEmail = p?.privacySettings?.showEmail !== false;
+  const contactShared = visibility !== 'hidden' && (showPhone || showEmail);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,14 +120,31 @@ export function ProfileOverviewCard({
               <Badge tone="info" className="capitalize">
                 {employmentStatus.replace('_', ' ')}
               </Badge>
-              <Badge tone={visibility === 'all' ? 'success' : visibility === 'applied_only' ? 'warning' : 'neutral'}>
-                <ShieldCheck className="h-3 w-3" />
-                {visibility === 'all'
-                  ? 'Visible to Verified Employers'
-                  : visibility === 'applied_only'
-                    ? 'Applied Employers Only'
-                    : 'Private Profile'}
-              </Badge>
+              <button
+                type="button"
+                onClick={() => onJumpToSection('privacy')}
+                className="cursor-pointer"
+                title="Click to update visibility & contact sharing settings"
+              >
+                <Badge tone={visibility === 'all' ? 'success' : visibility === 'applied_only' ? 'warning' : 'neutral'}>
+                  <ShieldCheck className="h-3 w-3" />
+                  {visibility === 'all'
+                    ? 'Visible to Verified Employers'
+                    : visibility === 'applied_only'
+                      ? 'Applied Employers Only'
+                      : 'Private Profile'}
+                </Badge>
+              </button>
+              <button
+                type="button"
+                onClick={() => onJumpToSection('privacy')}
+                className="cursor-pointer"
+                title="Click to manage phone & email sharing"
+              >
+                <Badge tone={contactShared ? 'info' : 'warning'}>
+                  {contactShared ? 'Contact Sharing: ON' : 'Contact Details Masked'}
+                </Badge>
+              </button>
             </div>
             <p className="text-sm font-medium text-[var(--text)]">
               {p?.headline || 'Add a career headline to stand out to recruiters'}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { AppError } from '../../core/errors';
 import { optionalAuth, requireAuth } from '../../core/middleware/auth';
-import { assertRecruiterPermission, requireRecruiterPermission } from '../../core/middleware/companyAccess';
+import { assertRecruiterPermission, requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { jobService } from './job.service';
@@ -88,6 +88,7 @@ jobRouter.post(
   '/walk-ins',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
     const payload = { ...(req.body || {}) } as Record<string, unknown>;
@@ -110,6 +111,7 @@ jobRouter.delete(
   '/walk-ins/:id',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
     res.json(await jobService.deleteWalkIn(String(req.params.id)));
@@ -157,6 +159,7 @@ jobRouter.post(
   '/',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
     const payload = { ...(req.body || {}) } as Record<string, unknown>;
@@ -178,6 +181,7 @@ jobRouter.patch(
   '/:id',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
     if (req.auth!.role !== 'admin') {
@@ -200,6 +204,7 @@ jobRouter.delete(
   '/:id',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
     if (req.auth!.role !== 'admin') {

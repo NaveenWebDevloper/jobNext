@@ -51,7 +51,7 @@ const DEFAULT_SECTION_ORDER: ResumeSectionId[] = [
   'languages',
 ];
 
-const ACCENT_SWATCHES = ['#275DF5', '#0F766E', '#1E293B', '#0284C7', '#15803D', '#7C3AED', '#D97706', '#BE123C'];
+const ACCENT_SWATCHES = ['#0052CC', '#FF6B00', '#0F766E', '#1E293B', '#0284C7', '#15803D', '#7C3AED', '#DC1E00'];
 
 function normalizeResumeData(raw: Partial<ResumeBuilderData> | undefined, user: User): ResumeBuilderData {
   const p = user.profile;

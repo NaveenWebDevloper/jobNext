@@ -112,7 +112,7 @@ export function EmployerReportsPage() {
                 <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                 <Tooltip />
                 <Bar dataKey="views" fill="#94a3b8" radius={[4, 4, 0, 0]} name="Profile Views & Downloads" />
-                <Bar dataKey="applies" fill="#275df5" radius={[4, 4, 0, 0]} name="Applications" />
+                <Bar dataKey="applies" fill="#0052CC" radius={[4, 4, 0, 0]} name="Applications" />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -127,7 +127,7 @@ export function EmployerReportsPage() {
                 <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
                 <YAxis dataKey="stage" type="category" tick={{ fontSize: 11 }} width={75} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#275df5" radius={[0, 4, 4, 0]} name="Candidates" />
+                <Bar dataKey="count" fill="#0052CC" radius={[0, 4, 4, 0]} name="Candidates" />
               </BarChart>
             </ResponsiveContainer>
           </div>

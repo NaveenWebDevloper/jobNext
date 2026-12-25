@@ -5,6 +5,8 @@ import { ApplicationModel } from '../applications/application.model';
 import { CompanyModel } from '../companies/company.model';
 import { InterviewModel } from '../interviews/interview.model';
 import { JobModel } from '../jobs/job.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { UserModel } from '../users/user.model';
 import { buildBooleanMatcher } from './booleanParser';
 import {
@@ -109,7 +111,7 @@ function sanitizeCandidateSummary(u: Record<string, unknown>, companyVerified: b
     id: String(u.id),
     name: String(u.name || 'Candidate'),
     avatarInitials: String(u.avatarInitials || 'CN'),
-    avatarColor: String(u.avatarColor || '#275DF5'),
+    avatarColor: String(u.avatarColor || '#0052CC'),
     photoUrl: (p.photoUrl as string) || (u.avatarUrl as string) || undefined,
     headline: String(p.headline || ''),
     currentDesignation: String(prof.currentDesignation || ''),
@@ -143,8 +145,8 @@ function sanitizeCandidateFull(u: Record<string, unknown>, companyVerified: bool
   const ps = (p.privacySettings as Record<string, unknown>) || {};
   const pi = (p.personalInfo as Record<string, unknown>) || {};
 
-  const canSeePhone = companyVerified && ps.showPhone === true;
-  const canSeeEmail = companyVerified && ps.showEmail !== false;
+  const canSeePhone = companyVerified && ps.showPhone !== false && pi.hidePhone !== true;
+  const canSeeEmail = companyVerified && ps.showEmail !== false && pi.hideEmail !== true;
   const canSeeResume = companyVerified && ps.showResume !== false;
 
   return {
@@ -266,15 +268,76 @@ export function computeCandidateJobMatch(
   };
 }
 
+async function getCompanyMeta(companyId?: string): Promise<{ verified: boolean; name: string; sector: string }> {
+  if (!companyId) return { verified: false, name: 'Employer', sector: '' };
+  const comp = (await CompanyModel.findOne({ id: companyId }).select('verificationStatus name sector').lean()) as
+    | Record<string, unknown>
+    | null;
+  if (!comp) return { verified: false, name: 'Employer', sector: '' };
+  return {
+    verified: comp.verificationStatus === 'approved',
+    name: String(comp.name || 'Employer'),
+    sector: String(comp.sector || ''),
+  };
+}
+
 async function isCompanyVerified(companyId?: string): Promise<boolean> {
-  if (!companyId) return false;
-  const comp = await CompanyModel.findOne({ id: companyId }).lean();
-  return Boolean(comp && (comp as Record<string, unknown>).verificationStatus === 'approved');
+  return (await getCompanyMeta(companyId)).verified;
+}
+
+async function logSearchAppearances(params: {
+  companyId?: string;
+  companyName?: string;
+  sector?: string;
+  recruiterUserId?: string;
+  candidateIds: string[];
+  keywords?: string;
+  jobId?: string;
+}) {
+  if (!params.companyId || params.candidateIds.length === 0) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const dedupeKeys = params.candidateIds.map(
+    (cid) => `sa_${params.companyId}_${cid}_${day}`
+  );
+  const existing = await CandidateViewLogModel.find({
+    dedupeKey: { $in: dedupeKeys },
+  })
+    .select('dedupeKey')
+    .lean();
+  const existingSet = new Set(existing.map((e) => String((e as Record<string, unknown>).dedupeKey)));
+
+  const toInsert = params.candidateIds
+    .map((cid, idx) => {
+      const dk = dedupeKeys[idx];
+      if (existingSet.has(dk)) return null;
+      return {
+        id: `sa-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        companyId: params.companyId!,
+        companyName: params.companyName || 'Employer',
+        sector: params.sector || '',
+        recruiterUserId: params.recruiterUserId || 'system',
+        candidateId: cid,
+        action: 'search_appearance',
+        keywords: params.keywords?.trim().slice(0, 120) || undefined,
+        jobId: params.jobId,
+        dedupeKey: dk,
+        viewedAt: now,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  if (toInsert.length > 0) {
+    await CandidateViewLogModel.insertMany(toInsert).catch((err) =>
+      console.warn('[SearchAppearanceLog Error]', err instanceof Error ? err.message : err)
+    );
+  }
 }
 
 export const recruiterService = {
-  async searchCandidates(filters: ResdexSearchFilters, companyId?: string) {
-    const verified = await isCompanyVerified(companyId);
+  async searchCandidates(filters: ResdexSearchFilters, companyId?: string, recruiterUserId?: string) {
+    const compMeta = await getCompanyMeta(companyId);
+    const verified = compMeta.verified;
 
     // Base MongoDB query: active jobseekers who allow search discovery
     const mongoQuery: Record<string, unknown> = {
@@ -407,9 +470,21 @@ export const recruiterService = {
     const limit = Math.min(50, Math.max(1, filters.limit || 12));
     const total = filtered.length;
     const paged = filtered.slice((page - 1) * limit, page * limit);
+    const items = paged.map((u) => sanitizeCandidateSummary(u as Record<string, unknown>, verified));
+
+    if (companyId && items.length > 0) {
+      await logSearchAppearances({
+        companyId,
+        companyName: compMeta.name,
+        sector: compMeta.sector,
+        recruiterUserId,
+        candidateIds: items.map((i) => i.id),
+        keywords: [filters.keywords, filters.designation, ...(filters.skills || [])].filter(Boolean).join(', '),
+      });
+    }
 
     return {
-      items: paged.map((u) => sanitizeCandidateSummary(u as Record<string, unknown>, verified)),
+      items,
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
@@ -428,16 +503,37 @@ export const recruiterService = {
       throw new AppError('Candidate profile is private', 403, 'PROFILE_PRIVATE');
     }
 
-    const verified = await isCompanyVerified(companyId);
+    const compMeta = await getCompanyMeta(companyId);
+    const verified = compMeta.verified;
 
     if (companyId) {
       await CandidateViewLogModel.create({
         id: `view-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         companyId,
+        companyName: compMeta.name,
+        sector: compMeta.sector,
         recruiterUserId,
         candidateId,
         action: 'profile_view',
         viewedAt: new Date().toISOString(),
+      });
+      const compName = compMeta.name || 'An employer';
+      await notificationService.notifyUsers({
+        userIds: [candidateId],
+        eventKey: 'profile.viewed',
+        category: 'profileViews',
+        type: 'system',
+        title: `${compName} viewed your profile`,
+        body: `A recruiter from ${compName} checked your JobzNext profile.`,
+        link: '/dashboard',
+        dedupeKey: `profile_view_${companyId}_${candidateId}`,
+        dedupeWindowMs: 24 * 60 * 60 * 1000,
+        emailDedupeWindowMs: 24 * 60 * 60 * 1000,
+        email: emailTemplates.profileActivity(
+          String(u.name || 'Candidate'),
+          compName,
+          'viewed your profile'
+        ),
       });
     }
 
@@ -454,10 +550,11 @@ export const recruiterService = {
     };
   },
 
-  async getJobRecommendations(jobId: string, companyId?: string) {
+  async getJobRecommendations(jobId: string, companyId?: string, recruiterUserId?: string) {
     const job = await JobModel.findOne({ id: jobId }).lean();
     if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
-    const verified = await isCompanyVerified(companyId);
+    const compMeta = await getCompanyMeta(companyId);
+    const verified = compMeta.verified;
 
     const candidates = await UserModel.find({
       role: 'jobseeker',
@@ -480,6 +577,18 @@ export const recruiterService = {
       })
       .sort((a, b) => b.matchScore - a.matchScore)
       .slice(0, 25);
+
+    if (companyId && ranked.length > 0) {
+      await logSearchAppearances({
+        companyId,
+        companyName: compMeta.name,
+        sector: compMeta.sector,
+        recruiterUserId,
+        candidateIds: ranked.map((r) => r.id),
+        keywords: String((job as Record<string, unknown>).title || ''),
+        jobId,
+      });
+    }
 
     return { jobTitle: (job as Record<string, unknown>).title, items: ranked };
   },
@@ -660,12 +769,22 @@ export const recruiterService = {
           updatedAt: now,
         });
       }
-      eventBus.emitNotification({
-        userId: seekerId,
+      await notificationService.notifyUsers({
+        userIds: [seekerId],
+        eventKey: 'application.status_shortlisted',
+        category: 'applications',
+        type: 'application',
+        priority: 'high',
+        soundCue: 'success',
         title: `Shortlisted by ${j.companyName}`,
         body: `You have been shortlisted for ${j.title}!`,
-        type: 'application',
         link: '/dashboard/applications',
+        email: emailTemplates.applicationStatusUpdated(
+          String(s.name || 'Candidate'),
+          String(j.title),
+          String(j.companyName),
+          'shortlisted'
+        ),
       });
       count++;
     }

@@ -80,7 +80,7 @@ export const RESUME_TEMPLATES: ResumeTemplateMeta[] = [
     name: 'Modern Hyderabad Tech',
     tagline: '2-Column Dark Sidebar + Timeline',
     layoutType: 'sidebar-left',
-    accent: '#275DF5',
+    accent: '#0052CC',
     defaultThemeId: 'hyderabad-indigo',
     defaultFontId: 'jakarta-clean',
     blueCollar: false,

@@ -30,7 +30,7 @@ import type {
 import { ALL_DISTRICTS, SECTORS } from './masters';
 
 const PALETTES = [
-  '#275DF5',
+  '#0052CC',
   '#0F766E',
   '#D97706',
   '#7C3AED',
@@ -38,8 +38,8 @@ const PALETTES = [
   '#0284C7',
   '#16A34A',
   '#9333EA',
-  '#EA580C',
-  '#1D4ED8',
+  '#FF6B00',
+  '#003D99',
 ];
 
 const COMPANY_PREFIXES = [
@@ -697,7 +697,7 @@ export const SEED_USERS: User[] = [
     phone: '+91 90000 11223',
     role: 'jobseeker',
     avatarInitials: 'KV',
-    avatarColor: '#275DF5',
+    avatarColor: '#0052CC',
     emailVerified: true,
     twoFactorEnabled: false,
     blocked: false,
@@ -1227,6 +1227,7 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   referralProgram: true,
   maintenanceMode: false,
   liteModeDefault: false,
+  paidPlans: false,
 };
 
 export const SEED_TICKETS: SupportTicket[] = [

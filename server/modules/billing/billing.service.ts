@@ -5,6 +5,8 @@ import { env } from '../../core/env';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { CompanyModel } from '../companies/company.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { CandidateViewLogModel } from '../recruiter/recruiter.model';
 import {
   CrmLeadModel,
@@ -334,7 +336,43 @@ export const billingService = {
       await this.activateSubscription(String(t.companyId), plan, actor);
     }
 
-    return clean(updated as Record<string, unknown>);
+    const updatedObj = clean(updated as Record<string, unknown>);
+    const companyRecipientIds = await notificationService.getCompanyRecipientIds(String(t.companyId));
+    const financeAdminIds = await notificationService.getAdminRecipientIds(['finance']);
+    await Promise.allSettled([
+      notificationService.notifyUsers({
+        userIds: companyRecipientIds,
+        eventKey: 'billing.payment_captured',
+        category: 'billing',
+        type: 'system',
+        priority: 'high',
+        soundCue: 'success',
+        title: `Payment Successful: ${t.planName}`,
+        body: `Invoice ${t.invoiceNumber} (₹${t.totalInr}) paid and plan activated.`,
+        link: '/employer/billing',
+        email: emailTemplates.paymentReceipt({
+          companyName: String(t.companyName || 'Company'),
+          planName: String(t.planName || 'Plan'),
+          invoiceNumber: String(t.invoiceNumber || ''),
+          amountInr: Number(t.amountInr || 0),
+          gstInr: Number(t.gstInr || 0),
+          totalInr: Number(t.totalInr || 0),
+        }),
+      }),
+      financeAdminIds.length > 0
+        ? notificationService.notifyUsers({
+            userIds: financeAdminIds,
+            eventKey: 'admin.payment_received',
+            category: 'billing',
+            type: 'system',
+            title: `Payment Received: ₹${t.totalInr}`,
+            body: `${t.companyName} purchased ${t.planName} (${t.invoiceNumber}).`,
+            link: '/admin/payments',
+          })
+        : Promise.resolve(),
+    ]);
+
+    return updatedObj;
   },
 
   async handleWebhook(rawBody: string, signatureHeader?: string) {
@@ -376,6 +414,26 @@ export const billingService = {
         if (plan) {
           await this.activateSubscription(String(t.companyId), plan);
         }
+        const companyRecipientIds = await notificationService.getCompanyRecipientIds(String(t.companyId));
+        await notificationService.notifyUsers({
+          userIds: companyRecipientIds,
+          eventKey: 'billing.payment_captured',
+          category: 'billing',
+          type: 'system',
+          priority: 'high',
+          soundCue: 'success',
+          title: `Payment Captured: ${t.planName}`,
+          body: `Invoice ${t.invoiceNumber} (₹${t.totalInr}) confirmed.`,
+          link: '/employer/billing',
+          email: emailTemplates.paymentReceipt({
+            companyName: String(t.companyName || 'Company'),
+            planName: String(t.planName || 'Plan'),
+            invoiceNumber: String(t.invoiceNumber || ''),
+            amountInr: Number(t.amountInr || 0),
+            gstInr: Number(t.gstInr || 0),
+            totalInr: Number(t.totalInr || 0),
+          }),
+        });
       }
     }
 
@@ -428,6 +486,27 @@ export const billingService = {
       target: `${planName} (₹${total})`,
     });
 
+    const companyRecipientIds = await notificationService.getCompanyRecipientIds(companyId, actor.id);
+    await notificationService.notifyUsers({
+      userIds: companyRecipientIds,
+      eventKey: 'billing.payment_captured',
+      category: 'billing',
+      type: 'system',
+      priority: 'high',
+      soundCue: 'success',
+      title: `Plan Activated: ${planName}`,
+      body: `Invoice ${invoiceNumber} for ₹${total} processed.`,
+      link: '/employer/billing',
+      email: emailTemplates.paymentReceipt({
+        companyName: String((company as Record<string, unknown>).name || 'Company'),
+        planName,
+        invoiceNumber,
+        amountInr: baseAmount,
+        gstInr: cgst + sgst + igst,
+        totalInr: total,
+      }),
+    });
+
     return txn.toJSON();
   },
 
@@ -467,7 +546,38 @@ export const billingService = {
       afterSummary: reason,
     });
 
-    return clean(updated as Record<string, unknown>);
+    const updatedObj = clean(updated as Record<string, unknown>);
+    const companyRecipientIds = await notificationService.getCompanyRecipientIds(
+      String(updatedObj.companyId || '')
+    );
+    if (companyRecipientIds.length > 0) {
+      const actionTitle =
+        action === 'approve_refund'
+          ? 'Refund Approved'
+          : action === 'issue_credit_note'
+            ? 'Credit Note Issued'
+            : 'Refund Request Update';
+      await notificationService.notifyUsers({
+        userIds: companyRecipientIds,
+        eventKey: 'billing.refund_updated',
+        category: 'billing',
+        type: 'system',
+        priority: 'high',
+        soundCue: action === 'reject_refund' ? 'alert' : 'success',
+        title: `${actionTitle}: ${updatedObj.invoiceNumber || id}`,
+        body: reason ? `${actionTitle} — ${reason}` : `Billing update for ${updatedObj.planName}.`,
+        link: '/employer/billing',
+        email: emailTemplates.refundOrCancellation({
+          companyName: String(updatedObj.companyName || 'Company'),
+          title: actionTitle,
+          message: `Your transaction ${updatedObj.invoiceNumber || id} (${updatedObj.planName}) was updated to ${updatedObj.status}.`,
+          reason,
+          creditNoteNumber: updatedObj.creditNoteNumber ? String(updatedObj.creditNoteNumber) : undefined,
+        }),
+      });
+    }
+
+    return updatedObj;
   },
 
   async cancelSubscription(companyId: string, actor: { id: string; email: string; role: string }) {
@@ -486,6 +596,25 @@ export const billingService = {
       targetType: 'billing',
       targetId: companyId,
       target: String((updated as Record<string, unknown>).planName || companyId),
+    });
+
+    const companyRecipientIds = await notificationService.getCompanyRecipientIds(companyId, actor.id);
+    const comp = await CompanyModel.findOne({ id: companyId }).select('name').lean();
+    const compName = String((comp as Record<string, unknown> | null)?.name || companyId);
+    const planName = String((updated as Record<string, unknown>).planName || 'Employer Plan');
+    await notificationService.notifyUsers({
+      userIds: companyRecipientIds,
+      eventKey: 'billing.subscription_cancelled',
+      category: 'billing',
+      type: 'system',
+      title: `Subscription Cancelled: ${planName}`,
+      body: `Your active ${planName} subscription for ${compName} has been cancelled.`,
+      link: '/employer/billing',
+      email: emailTemplates.refundOrCancellation({
+        companyName: compName,
+        title: `Subscription Cancelled: ${planName}`,
+        message: `Your ${planName} subscription has been cancelled as requested.`,
+      }),
     });
 
     return clean(updated as Record<string, unknown>);

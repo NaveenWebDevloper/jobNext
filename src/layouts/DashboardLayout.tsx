@@ -19,27 +19,31 @@ import {
   Search,
   Settings,
   Sun,
+  TrendingUp,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { useI18n } from '../i18n';
 import { BrandLogo } from '../components/BrandLogo';
+import { NotificationBell } from '../components/NotificationBell';
 import { Avatar, Button } from '../components/ui';
 
 export function SeekerDashboardLayout() {
-  const { user, impersonatingFrom, exitImpersonation, logout, darkMode, toggleDarkMode } = useApp();
+  const { user, impersonatingFrom, exitImpersonation, logout, darkMode, toggleDarkMode, unreadCount } = useApp();
   const { lang, toggleLang } = useI18n();
   const navigate = useNavigate();
 
   const links = [
     { to: '/dashboard', label: 'Home', icon: Home, end: true },
+    { to: '/dashboard/performance', label: 'Profile Performance', icon: TrendingUp },
     { to: '/dashboard/applications', label: 'My Applications', icon: Briefcase },
     { to: '/dashboard/interviews', label: 'Interviews', icon: Calendar },
     { to: '/dashboard/saved', label: 'Saved Jobs', icon: Bookmark },
     { to: '/dashboard/alerts', label: 'Job Alerts', icon: Bell },
     { to: '/dashboard/profile', label: 'Profile & Resume', icon: FileText },
     { to: '/dashboard/messages', label: 'Messages', icon: MessageSquare },
+    { to: '/dashboard/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { to: '/dashboard/settings', label: 'Settings', icon: Settings },
   ];
 
@@ -69,6 +73,7 @@ export function SeekerDashboardLayout() {
             <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+            <NotificationBell />
             {user && <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />}
             <Button
               variant="ghost"
@@ -114,7 +119,12 @@ export function SeekerDashboardLayout() {
                     }
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span>{l.label}</span>
+                    <span className="flex-1">{l.label}</span>
+                    {'badge' in l && l.badge ? (
+                      <span className="rounded-full bg-[var(--danger)] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {l.badge}
+                      </span>
+                    ) : null}
                   </NavLink>
                 );
               })}
@@ -131,18 +141,19 @@ export function SeekerDashboardLayout() {
 }
 
 export function EmployerLayout() {
-  const { user, impersonatingFrom, exitImpersonation, logout, darkMode, toggleDarkMode } = useApp();
+  const { user, impersonatingFrom, exitImpersonation, logout, darkMode, toggleDarkMode, unreadCount, featureFlags } = useApp();
   const navigate = useNavigate();
 
   const links = [
     { to: '/employer', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/employer/post-job', label: 'Post a Job', icon: PlusCircle },
     { to: '/employer/jobs', label: 'My Jobs', icon: Briefcase },
-    { to: '/employer/candidates', label: 'Candidates', icon: UserCheck },
+    { to: '/employer/candidates', label: 'Candidate Pipeline', icon: UserCheck },
     { to: '/employer/find-candidates', label: 'Find Candidates', icon: Search },
     { to: '/employer/interviews', label: 'Interviews & Drives', icon: Calendar },
     { to: '/employer/messages', label: 'Messages', icon: MessageSquare },
-    { to: '/employer/billing', label: 'Plans & Billing', icon: CreditCard },
+    { to: '/employer/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+    ...(featureFlags.paidPlans ? [{ to: '/employer/billing', label: 'Plans & Billing', icon: CreditCard }] : []),
     { to: '/employer/reports', label: 'Reports & Analytics', icon: BarChart3 },
     { to: '/employer/company', label: 'Company & Team', icon: Building2 },
   ];
@@ -173,6 +184,7 @@ export function EmployerLayout() {
             <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+            <NotificationBell />
             <Button
               variant="ghost"
               size="sm"
@@ -207,7 +219,12 @@ export function EmployerLayout() {
                     }
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span>{l.label}</span>
+                    <span className="flex-1">{l.label}</span>
+                    {'badge' in l && l.badge ? (
+                      <span className="rounded-full bg-[var(--danger)] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {l.badge}
+                      </span>
+                    ) : null}
                   </NavLink>
                 );
               })}

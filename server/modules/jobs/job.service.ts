@@ -2,13 +2,23 @@ import { DISTRICT_COORDS } from '../../../src/data/masters';
 import { detectSpamSignals, haversineKm } from '../../../src/utils/domainLogic';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
+import { auditService } from '../audit/audit.service';
 import { EmployerSubscriptionModel } from '../billing/billing.model';
 import { CompanyModel } from '../companies/company.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { BlacklistModel } from '../support/support.model';
 import { GovtNotificationModel, JobModel, WalkInEventModel } from './job.model';
 
 function clean<T extends Record<string, unknown>>(doc: T) {
   const { _id, __v, ...rest } = doc;
+  if (rest.title !== undefined && rest.companyId !== undefined) {
+    return {
+      ...rest,
+      views: Number(rest.viewsCount ?? rest.views ?? 0),
+      appliesCount: Number(rest.applicationsCount ?? rest.appliesCount ?? 0),
+    };
+  }
   return rest;
 }
 
@@ -271,8 +281,9 @@ export const jobService = {
         ? 'pending_review'
         : (data.status as string) || 'active';
 
-    // Enforce active job & featured boost limits for non-draft jobs posted by employers
-    if (data.companyId && status !== 'draft' && actor.role !== 'admin') {
+    // Enforce active job & featured boost limits when Paid Plans are enabled
+    const paidPlansEnabled = await auditService.isPaidPlansEnabled();
+    if (paidPlansEnabled && data.companyId && status !== 'draft' && actor.role !== 'admin') {
       const companyId = String(data.companyId);
       const [activeSub, activeCount] = await Promise.all([
         EmployerSubscriptionModel.findOne({ companyId, status: 'active' })
@@ -372,7 +383,71 @@ export const jobService = {
       afterSummary: `status=${status}, spam=${spamSignals.length}`,
     });
 
-    return created.toJSON();
+    const createdObj = created.toJSON() as Record<string, unknown>;
+    const employerRecipientIds = await notificationService.getCompanyRecipientIds(
+      data.companyId ? String(data.companyId) : undefined,
+      actor.id
+    );
+
+    if (status === 'pending_review') {
+      const adminIds = await notificationService.getAdminRecipientIds(['moderator']);
+      await Promise.allSettled([
+        notificationService.notifyUsers({
+          userIds: employerRecipientIds,
+          eventKey: 'job.pending_review',
+          category: 'system',
+          type: 'job',
+          priority: 'high',
+          soundCue: 'alert',
+          title: `Job Held for Review: ${createdObj.title}`,
+          body: 'Your job posting triggered automated safety checks and is under moderator review.',
+          link: '/employer/jobs',
+          email: emailTemplates.jobLifecycleEmployer({
+            jobTitle: String(createdObj.title),
+            status: 'pending_review',
+            reason: spamSignals.length > 0 ? `Flagged terms: ${spamSignals.join(', ')}` : undefined,
+          }),
+        }),
+        adminIds.length > 0
+          ? notificationService.notifyUsers({
+              userIds: adminIds,
+              eventKey: 'admin.job_flagged',
+              category: 'system',
+              type: 'system',
+              priority: 'high',
+              soundCue: 'alert',
+              title: `Flagged Job Review: ${createdObj.title}`,
+              body: `${createdObj.companyName} posted a job requiring moderation.`,
+              link: '/admin/moderation',
+              email: emailTemplates.jobFlaggedAdmin(
+                String(createdObj.title),
+                String(createdObj.companyName || 'Employer'),
+                spamSignals
+              ),
+            })
+          : Promise.resolve(),
+      ]);
+    } else if (status === 'active') {
+      await Promise.allSettled([
+        notificationService.notifyUsers({
+          userIds: employerRecipientIds,
+          eventKey: 'job.published',
+          category: 'system',
+          type: 'job',
+          soundCue: 'success',
+          title: `Job Live: ${createdObj.title}`,
+          body: `Your job in ${createdObj.district || 'India'} is now visible to candidates.`,
+          link: '/employer/jobs',
+          email: emailTemplates.jobLifecycleEmployer({
+            jobTitle: String(createdObj.title),
+            status: 'active',
+          }),
+        }),
+        notificationService.triggerInstantJobAlerts(createdObj),
+      ]);
+    }
+
+    return createdObj;
   },
 
   async updateJob(
@@ -382,6 +457,9 @@ export const jobService = {
   ) {
     const safePatch = { ...patch };
     delete safePatch.id;
+    const before = await JobModel.findOne({ id }).lean();
+    if (!before) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+
     const updated = await JobModel.findOneAndUpdate(
       { id },
       { $set: safePatch },
@@ -389,17 +467,46 @@ export const jobService = {
     ).lean();
     if (!updated) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
 
+    const beforeStatus = String((before as Record<string, unknown>).status || '');
     const updatedObj = updated as Record<string, unknown>;
-    if (safePatch.status === 'rejected' && updatedObj.employerUserId) {
-      eventBus.emitNotification({
-        userId: String(updatedObj.employerUserId),
-        title: `Job Rejected: ${updatedObj.title}`,
-        body: safePatch.rejectionReason
-          ? `Reason: ${safePatch.rejectionReason}`
-          : 'Your job listing was rejected during moderation review.',
-        type: 'system',
-        link: '/employer/jobs',
-      });
+    const nextStatus = String(updatedObj.status || '');
+
+    if (safePatch.status && nextStatus !== beforeStatus) {
+      const employerRecipientIds = await notificationService.getCompanyRecipientIds(
+        updatedObj.companyId ? String(updatedObj.companyId) : undefined,
+        updatedObj.employerUserId ? String(updatedObj.employerUserId) : undefined
+      );
+
+      if (['rejected', 'active', 'closed', 'paused'].includes(nextStatus)) {
+        const titleMap: Record<string, string> = {
+          rejected: `Job Rejected: ${updatedObj.title}`,
+          active: `Job Approved & Live: ${updatedObj.title}`,
+          closed: `Job Closed: ${updatedObj.title}`,
+          paused: `Job Paused: ${updatedObj.title}`,
+        };
+        await notificationService.notifyUsers({
+          userIds: employerRecipientIds,
+          eventKey: `job.status_${nextStatus}`,
+          category: 'system',
+          type: 'job',
+          priority: nextStatus === 'rejected' || nextStatus === 'active' ? 'high' : 'normal',
+          soundCue: nextStatus === 'active' ? 'success' : nextStatus === 'rejected' ? 'alert' : 'default',
+          title: titleMap[nextStatus] || `Job Updated: ${updatedObj.title}`,
+          body: safePatch.rejectionReason
+            ? `Reason: ${safePatch.rejectionReason}`
+            : `Your job listing status is now "${nextStatus}".`,
+          link: '/employer/jobs',
+          email: emailTemplates.jobLifecycleEmployer({
+            jobTitle: String(updatedObj.title),
+            status: nextStatus,
+            reason: safePatch.rejectionReason ? String(safePatch.rejectionReason) : undefined,
+          }),
+        });
+      }
+
+      if (nextStatus === 'active' && beforeStatus === 'pending_review') {
+        await notificationService.triggerInstantJobAlerts(updatedObj);
+      }
     }
 
     eventBus.emitAudit({

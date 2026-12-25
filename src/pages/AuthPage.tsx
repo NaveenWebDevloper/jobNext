@@ -3,9 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Lock, Mail, Phone, ShieldCheck } from 'lucide-react';
 import { authService } from '../services/api';
 import { useApp } from '../store/AppContext';
+import { showBrowserNotification } from '../utils/browserNotifications';
 import { AlertBox, Button, Card, Input } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { getPostLoginRoute } from '../components/RouteGuards';
 
 export function AuthPage() {
   const [searchParams] = useSearchParams();
@@ -90,8 +92,20 @@ export function AuthPage() {
     try {
       const user = await authService.loginWithOtp(phone, otpDigits.join(''), roleChoice, fullName);
       await refreshSession();
-      showToast(`Welcome, ${user.name}!`, 'success');
-      navigate(user.role === 'employer' ? '/employer' : '/dashboard');
+      showToast(`Welcome, ${user.name}!`, 'success', {
+        body:
+          user.role === 'employer'
+            ? 'Employer workspace ready. Complete company verification to unlock Resdex.'
+            : 'Complete your profile & resume to get matched with verified employers.',
+        soundCue: 'success',
+      });
+      if (user.notificationPreferences?.browserPush !== false) {
+        showBrowserNotification({
+          title: `Welcome to JobzNext, ${user.name}!`,
+          body: 'Your account is active.',
+        });
+      }
+      navigate(getPostLoginRoute(user));
     } catch (err) {
       setFailedAttempts((f) => f + 1);
       setErrorMsg(err instanceof Error ? err.message : 'OTP verification failed');
@@ -122,17 +136,32 @@ export function AuthPage() {
             })
           : await authService.loginWithPassword(email, password);
       await refreshSession();
+      const isRegister = mode === 'register';
+      const nextRoute = getPostLoginRoute(user);
       showToast(
-        mode === 'register' ? `Welcome to JobzNext, ${user.name}!` : `Signed in as ${user.name}`,
-        'success'
+        isRegister ? `Welcome to JobzNext, ${user.name}!` : `Signed in as ${user.name}`,
+        'success',
+        isRegister
+          ? {
+              body:
+                user.role === 'employer' || user.role === 'agency'
+                  ? 'Welcome email sent! Complete your company details, GSTIN & documents for Admin approval.'
+                  : 'Welcome email sent! Complete your profile and start applying.',
+              soundCue: 'success',
+            }
+          : nextRoute === '/employer/onboarding'
+            ? { body: 'Complete your company profile & verification documents to continue.', soundCue: 'default' }
+            : nextRoute === '/employer/pending-approval'
+              ? { body: 'Your company verification is currently awaiting Admin approval.', soundCue: 'default' }
+              : { soundCue: 'default' }
       );
-      navigate(
-        user.role === 'admin'
-          ? '/admin'
-          : user.role === 'employer' || user.role === 'agency'
-            ? '/employer'
-            : '/dashboard'
-      );
+      if (isRegister && user.notificationPreferences?.browserPush !== false) {
+        showBrowserNotification({
+          title: `Welcome to JobzNext, ${user.name}!`,
+          body: 'A welcome email has been dispatched to your inbox.',
+        });
+      }
+      navigate(nextRoute);
     } catch (err) {
       setFailedAttempts((f) => f + 1);
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed');
@@ -252,14 +281,17 @@ export function AuthPage() {
             text={mode === 'register' ? 'signup_with' : 'continue_with'}
             onSuccess={async (u) => {
               await refreshSession();
-              showToast(`Signed in with Google as ${u.name}`, 'success');
-              navigate(
-                u.role === 'admin'
-                  ? '/admin'
-                  : u.role === 'employer' || u.role === 'agency'
-                    ? '/employer'
-                    : '/dashboard'
-              );
+              const nextRoute = getPostLoginRoute(u);
+              showToast(`Signed in with Google as ${u.name}`, 'success', {
+                body:
+                  nextRoute === '/employer/onboarding'
+                    ? 'Please complete your company profile, GSTIN & verification documents.'
+                    : nextRoute === '/employer/pending-approval'
+                      ? 'Your company verification is pending Admin approval.'
+                      : undefined,
+                soundCue: 'success',
+              });
+              navigate(nextRoute);
             }}
             onError={(msg) => setErrorMsg(msg)}
           />

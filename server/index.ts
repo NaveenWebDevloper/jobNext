@@ -56,7 +56,7 @@ async function startServer() {
     next();
   });
 
-  eventBus.onNotification((payload) => {
+  eventBus.onNotificationPush((payload) => {
     io.to(`user:${payload.userId}`).emit('notification:new', payload);
   });
 

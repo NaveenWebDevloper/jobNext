@@ -126,7 +126,7 @@ export const RESUME_THEMES: ResumeThemeMeta[] = [
   {
     id: 'hyderabad-indigo',
     name: 'Hyderabad Indigo',
-    primary: '#275DF5',
+    primary: '#0052CC',
     bandBg: '#EEF2FF',
     headerBg: '#1E1B4B',
     sidebarBg: '#0F172A',

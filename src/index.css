@@ -2,42 +2,56 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --primary: #275df5;
-  --primary-hover: #1d4ed8;
+  --primary: #0052cc;
+  --primary-hover: #003d99;
+  --primary-deep: #002b7a;
+  --primary-bright: #0088ff;
   --primary-teal-hover: #115e59;
-  --primary-soft: #eef2ff;
+  --primary-soft: #e6f0ff;
   --primary-teal-soft: #f0fdfa;
-  --accent: #f59e0b;
-  --accent-soft: #fffbeb;
+  --accent: #ff6b00;
+  --accent-hover: #e65100;
+  --accent-gold: #ffa800;
+  --accent-crimson: #dc1e00;
+  --accent-soft: #fff3e6;
+  --brand-tagline: #212b3b;
+  --brand-blue-gradient: linear-gradient(135deg, #0044ad 0%, #0077e6 100%);
+  --brand-flame-gradient: linear-gradient(135deg, #ffa800 0%, #ff5500 55%, #dc1e00 100%);
   --success: #16a34a;
   --success-soft: #f0fdf4;
   --danger: #dc2626;
   --danger-soft: #fef2f2;
-  --info: #2563eb;
-  --info-soft: #eff6ff;
+  --info: #0066e6;
+  --info-soft: #e6f0ff;
   --bg: #f8fafc;
   --surface: #ffffff;
-  --surface-muted: #f8f9fa;
+  --surface-muted: #f4f7fb;
   --border: #e2e8f0;
-  --text: #0f172a;
+  --text: #182233;
   --muted: #64748b;
-  --peach-from: #fff7ed;
-  --peach-to: #ffedd5;
-  --lavender-from: #eef2ff;
-  --lavender-to: #f5f3ff;
+  --peach-from: #fff5eb;
+  --peach-to: #ffe8d1;
+  --lavender-from: #eef5ff;
+  --lavender-to: #e6f0ff;
   --font-sans: "Plus Jakarta Sans", "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
   --font-telugu: "Noto Sans Telugu", "Plus Jakarta Sans", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 .dark {
-  --primary: #4f7cff;
-  --primary-hover: #3b66f5;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-deep: #1d4ed8;
+  --primary-bright: #38bdf8;
   --primary-teal-hover: #14b8a6;
-  --primary-soft: rgba(79, 124, 255, 0.16);
+  --primary-soft: rgba(59, 130, 246, 0.16);
   --primary-teal-soft: rgba(20, 184, 166, 0.14);
-  --accent: #fbbf24;
-  --accent-soft: rgba(251, 191, 36, 0.14);
+  --accent: #ff7a1a;
+  --accent-hover: #ff6b00;
+  --accent-gold: #ffb800;
+  --accent-crimson: #f04438;
+  --accent-soft: rgba(255, 107, 0, 0.16);
+  --brand-tagline: #cbd5e1;
   --success: #22c55e;
   --success-soft: rgba(34, 197, 94, 0.15);
   --danger: #f87171;
@@ -50,10 +64,10 @@
   --border: #1f2937;
   --text: #f1f5f9;
   --muted: #94a3b8;
-  --peach-from: #1e1b2e;
-  --peach-to: #271d29;
-  --lavender-from: #171d36;
-  --lavender-to: #1f1b38;
+  --peach-from: #221814;
+  --peach-to: #2c1b15;
+  --lavender-from: #131c33;
+  --lavender-to: #19243f;
 }
 
 html {

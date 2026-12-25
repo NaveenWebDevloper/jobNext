@@ -19,14 +19,16 @@ import {
   Send,
   ShieldCheck,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
-import type { Application, Job, JobAlert, MessageThread, SectorId } from '../../types';
+import type { Application, CandidatePerformanceData, Job, JobAlert, MessageThread, SectorId } from '../../types';
 import { ALL_DISTRICTS, SECTORS } from '../../data/masters';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import {
   alertsService,
   applicationsService,
   authService,
+  candidateService,
   interviewsService,
   jobsService,
   notificationsService,
@@ -35,6 +37,8 @@ import {
 import { computeJobMatch, computeProfileCompleteness, getCompanyAvatarMeta } from '../../utils/domainLogic';
 import { useI18n } from '../../i18n';
 import { useApp } from '../../store/AppContext';
+import { NotificationPreferencesCard } from '../../components/NotificationPreferencesCard';
+import { VisibilityPrivacySection } from './profile/VisibilityPrivacySection';
 import {
   AlertBox,
   Avatar,
@@ -55,6 +59,7 @@ export function SeekerHomePage() {
   const { coords, nearestDistrict, status: geoStatus, requestLocation, clearLocation } = useGeolocation();
   const [apps, setApps] = useState<Application[]>([]);
   const [recJobs, setRecJobs] = useState<(Job & { matchScore?: number; distanceKm?: number; matchReasons?: string[] })[]>([]);
+  const [perf, setPerf] = useState<CandidatePerformanceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [obStep, setObStep] = useState(1);
@@ -75,9 +80,11 @@ export function SeekerHomePage() {
         lng: coords?.lng,
         limit: 6,
       }),
-    ]).then(([a, j]) => {
+      candidateService.getPerformance(7).catch(() => null),
+    ]).then(([a, j, p]) => {
       setApps(a);
       setRecJobs(j.items);
+      setPerf(p);
       setLoading(false);
     });
   }, [user, coords?.lat, coords?.lng]);
@@ -144,6 +151,99 @@ export function SeekerHomePage() {
           <ProgressBar value={completeness.percent} />
         </div>
       </Card>
+
+      {perf && (
+        <Card className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-[var(--primary)]" />
+                <h2 className="text-sm font-bold text-[var(--text)]">Profile Performance (90 Days)</h2>
+                <Badge
+                  tone={
+                    perf.activity.level === 'HIGH'
+                      ? 'success'
+                      : perf.activity.level === 'MEDIUM'
+                        ? 'warning'
+                        : 'danger'
+                  }
+                >
+                  Activity: {perf.activity.level}
+                </Badge>
+              </div>
+              <p className="text-xs text-[var(--muted)]">
+                <strong className="text-[var(--text)] tabular-nums">{perf.summary90d.searchAppearances}</strong> search appearances ·{' '}
+                <strong className="text-[var(--text)] tabular-nums">{perf.summary90d.recruiterActions}</strong> recruiter actions ·{' '}
+                <strong className="text-[var(--text)]">{perf.earlyAccessRoles.length}</strong> early access roles
+              </p>
+            </div>
+            <Link to="/dashboard/performance">
+              <Button size="sm" variant="outline">
+                View Full Performance →
+              </Button>
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {user && (() => {
+        const ps = user.profile?.privacySettings || {};
+        const visibility = ps.profileVisibility || user.profile?.privacyMode || 'all';
+        const showPhone = ps.showPhone !== false;
+        const showEmail = ps.showEmail !== false;
+        const showResume = ps.showResume !== false;
+        const isSharingAllowed = visibility !== 'hidden' && (showPhone || showEmail);
+
+        const handleQuickToggleContact = async () => {
+          const nextAllow = !isSharingAllowed;
+          await candidateService.saveSection({
+            privacyMode: visibility === 'hidden' && nextAllow ? 'all' : visibility,
+            privacySettings: {
+              profileVisibility: visibility === 'hidden' && nextAllow ? 'all' : visibility,
+              showPhone: nextAllow,
+              showEmail: nextAllow,
+              showResume,
+              allowDocumentSharing: ps.allowDocumentSharing ?? true,
+            },
+          });
+          await refreshSession();
+          showToast(
+            nextAllow
+              ? 'Contact sharing enabled for Admin-verified employers'
+              : 'Contact details masked from recruiters',
+            nextAllow ? 'success' : 'info'
+          );
+        };
+
+        return (
+          <Card className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-[var(--primary)]" />
+                  <h2 className="text-sm font-bold text-[var(--text)]">
+                    Recruiter Contact & Profile Privacy
+                  </h2>
+                  <Badge tone={isSharingAllowed ? 'success' : 'warning'}>
+                    {isSharingAllowed ? 'Sharing Allowed' : 'Contact Masked'}
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--muted)]">
+                  Phone ({showPhone ? 'Visible' : 'Hidden'}) · Email ({showEmail ? 'Visible' : 'Hidden'}) · Resume ({showResume ? 'Downloadable' : 'Restricted'}) for Admin-verified companies.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => void handleQuickToggleContact()}>
+                  {isSharingAllowed ? 'Mask Contact Info' : 'Allow Contact Sharing'}
+                </Button>
+                <Link to="/dashboard/profile?section=privacy">
+                  <Button size="sm" variant="soft">Privacy Settings</Button>
+                </Link>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
 
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -855,6 +955,10 @@ export function SeekerSettingsPage() {
   return (
     <div className="space-y-5 max-w-3xl">
       <h1 className="text-xl font-extrabold text-[var(--text)]">Account & Privacy Settings</h1>
+
+      {user && <VisibilityPrivacySection user={user} />}
+
+      <NotificationPreferencesCard />
 
       <Card className="p-5 space-y-4">
         <h2 className="text-sm font-bold">Language, Theme & Network</h2>

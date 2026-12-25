@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="jn-blue" x1="8" y1="54" x2="36" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0088FF" />
+      <stop offset="50%" stop-color="#0052CC" />
+      <stop offset="100%" stop-color="#002B7A" />
+    </linearGradient>
+    <linearGradient id="jn-flame" x1="30" y1="54" x2="58" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DC1E00" />
+      <stop offset="52%" stop-color="#FF5500" />
+      <stop offset="100%" stop-color="#FFA800" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#F8FAFC" />
+  <path d="M22 14H31V41C31 49.5 25.5 54 17 54C13 54 10 52.5 8 50.5L11.5 44C13 45.2 14.8 46 16.8 46C20.2 46 22 44 22 40V14Z" fill="url(#jn-blue)" />
+  <path d="M35 16L43.5 31L55 12L58 14L46.5 36L54 50H45.5L39.5 38.5L30.5 52L27.5 50L36.5 34.5L28.5 20L35 16Z" fill="url(#jn-flame)" />
+</svg>
+

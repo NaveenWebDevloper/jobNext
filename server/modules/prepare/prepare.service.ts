@@ -1,4 +1,6 @@
 import { eventBus } from '../../core/events';
+import { appUrl } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { ContestSessionModel, QuizTopicModel } from './prepare.model';
 
 function clean<T extends Record<string, unknown>>(doc: T) {
@@ -60,13 +62,34 @@ export const prepareService = {
     return clean(doc as Record<string, unknown>);
   },
 
-  async registerContest(id: string) {
+  async registerContest(id: string, userId?: string) {
     const doc = await ContestSessionModel.findOneAndUpdate(
       { id },
       { $inc: { participantsCount: 1 }, $set: { registered: true } },
       { new: true }
     ).lean();
-    return doc ? clean(doc as Record<string, unknown>) : null;
+    if (!doc) return null;
+    const cleaned = clean(doc as Record<string, unknown>);
+    if (userId) {
+      await notificationService.notifyUsers({
+        userIds: [userId],
+        eventKey: 'prepare.contest_registered',
+        category: 'system',
+        type: 'system',
+        soundCue: 'success',
+        title: `Registered: ${cleaned.title}`,
+        body: `Your seat for ${cleaned.title} (${cleaned.dateLabel || 'Upcoming'}) is confirmed.`,
+        link: '/prepare',
+        email: (u) => ({
+          subject: `Contest Registration Confirmed: ${cleaned.title}`,
+          heading: `You're Registered for ${cleaned.title}!`,
+          bodyHtml: `<p>Hi <strong>${String(u.name || 'there')}</strong>,</p><p>You are registered for <strong>${String(cleaned.title)}</strong> organized by ${String(cleaned.organizer || 'JobzNext')}.</p>`,
+          ctaLabel: 'Open Prepare Hub',
+          ctaUrl: appUrl('/prepare'),
+        }),
+      });
+    }
+    return cleaned;
   },
 };
 

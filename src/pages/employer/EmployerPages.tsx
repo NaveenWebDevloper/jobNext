@@ -74,6 +74,8 @@ import { callAiEndpoint } from '../../services/aiClient';
 import { formatRelativePosted, formatSalaryInr } from '../../utils/domainLogic';
 import { resizeImageFileToDataUrl } from '../../utils/imageResize';
 import { useApp } from '../../store/AppContext';
+import { NotificationPreferencesCard } from '../../components/NotificationPreferencesCard';
+import { StructuredJobDescription } from '../../components/StructuredJobDescription';
 import {
   AlertBox,
   Avatar,
@@ -93,7 +95,7 @@ export { EmployerReportsPage } from './EmployerReportsPage';
 export { EmployerMessagesPage } from './EmployerMessagesPage';
 
 export function EmployerDashboardPage() {
-  const { user } = useApp();
+  const { user, featureFlags } = useApp();
   const [company, setCompany] = useState<Company | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [apps, setApps] = useState<Application[]>([]);
@@ -135,7 +137,11 @@ export function EmployerDashboardPage() {
             ) : (
               <Badge tone="warning">Verification: {company?.verificationStatus || 'pending'}</Badge>
             )}
-            <span className="text-[var(--muted)]">Plan: {company?.plan} · {company?.credits || 0} Resume Credits</span>
+            {featureFlags.paidPlans ? (
+              <span className="text-[var(--muted)]">Plan: {company?.plan} · {company?.credits || 0} Resume Credits</span>
+            ) : (
+              <span className="text-[var(--muted)]">Free Access · Unlimited Hiring</span>
+            )}
           </div>
         </div>
         <Link to="/employer/post-job">
@@ -156,7 +162,15 @@ export function EmployerDashboardPage() {
         <StatCard label="Active Jobs" value={activeJobs.length} subtext={`${jobs.length} total posted`} />
         <StatCard label="New Applicants" value={apps.filter((a) => a.status === 'applied').length} subtext={`${apps.length} total applications`} />
         <StatCard label="Interviews Scheduled" value={apps.filter((a) => a.status === 'interview').length} subtext="Next: 22 Dec" />
-        <StatCard label="Resume Credits" value={company?.credits || 0} subtext="Buy more in Plans" />
+        {featureFlags.paidPlans ? (
+          <StatCard label="Resume Credits" value={company?.credits || 0} subtext="Buy more in Plans" />
+        ) : (
+          <StatCard
+            label="Shortlisted / Hired"
+            value={apps.filter((a) => ['shortlisted', 'selected'].includes(a.status)).length}
+            subtext="Active pipeline"
+          />
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -175,7 +189,7 @@ export function EmployerDashboardPage() {
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Bar dataKey="views" fill="#94a3b8" radius={[4, 4, 0, 0]} name="Job Views" />
-                <Bar dataKey="applies" fill="#275df5" radius={[4, 4, 0, 0]} name="Applications" />
+                <Bar dataKey="applies" fill="#0052CC" radius={[4, 4, 0, 0]} name="Applications" />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -200,7 +214,7 @@ export function EmployerDashboardPage() {
 }
 
 export function EmployerPostJobPage() {
-  const { user, showToast } = useApp();
+  const { user, showToast, featureFlags } = useApp();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit');
@@ -300,8 +314,15 @@ export function EmployerPostJobPage() {
         title,
         sector,
         district,
-        experience: '0-3 years',
-        salary: `₹${salaryMin} - ₹${salaryMax}/mo`,
+        qualification,
+        workMode,
+        jobType,
+        experience: `${experienceMin}-${experienceMax} years`,
+        salary: formatSalaryInr(
+          salaryMin,
+          salaryMax,
+          jobType === 'daily-wage' ? 'daily' : 'monthly'
+        ),
         language: 'en',
       });
       setDescription(res.description);
@@ -389,7 +410,7 @@ export function EmployerPostJobPage() {
               key={n}
               className={`rounded-full px-3 py-1 font-bold ${step === n ? 'bg-[var(--primary)] text-white' : 'bg-[var(--surface-muted)] text-[var(--muted)]'}`}
             >
-              {n === 1 ? '1. Basics' : n === 2 ? '2. Details & AI' : '3. Preview & Plan'}
+              {n === 1 ? '1. Basics' : n === 2 ? '2. Details & AI' : featureFlags.paidPlans ? '3. Preview & Plan' : '3. Preview & Publish'}
             </span>
           ))}
         </div>
@@ -483,11 +504,11 @@ export function EmployerPostJobPage() {
               </Button>
             </div>
             <textarea
-              rows={5}
+              rows={11}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe day-to-day responsibilities, shift timings, and benefits..."
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm"
+              placeholder="Write or click AI Description Helper to draft Overview, Key Responsibilities, Requirements, Benefits, and Zero-Fee Note..."
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm leading-relaxed font-normal"
             />
             <Input
               label="Job Description (Telugu — optional)"
@@ -556,34 +577,38 @@ export function EmployerPostJobPage() {
 
         {step === 3 && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-3">
               <p className="text-xs text-[var(--muted)]">Live Preview</p>
-              <h2 className="mt-1 text-lg font-bold">{title || 'Job Title'}</h2>
-              <p className="text-xs text-[var(--muted)]">
-                {district} · {formatSalaryInr(salaryMin, salaryMax, jobType === 'daily-wage' ? 'daily' : 'monthly')} · {qualification}
-              </p>
-              <p className="mt-2 text-xs leading-relaxed">{description || 'Job description preview...'}</p>
+              <div>
+                <h2 className="text-lg font-bold">{title || 'Job Title'}</h2>
+                <p className="text-xs text-[var(--muted)]">
+                  {district} · {formatSalaryInr(salaryMin, salaryMax, jobType === 'daily-wage' ? 'daily' : 'monthly')} · {qualification}
+                </p>
+              </div>
+              <StructuredJobDescription text={description} compact />
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-xs">
-              {[
-                { id: 'free', label: 'Free Listing', price: '₹0' },
-                { id: 'standard', label: 'Standard Boost', price: '₹999' },
-                { id: 'featured', label: 'Featured Top Pin', price: '₹2,499' },
-              ].map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setTier(p.id as typeof tier)}
-                  className={`rounded-xl border p-3 text-left cursor-pointer ${
-                    tier === p.id ? 'border-[var(--primary)] bg-[var(--primary-soft)] font-bold' : 'border-[var(--border)]'
-                  }`}
-                >
-                  <p>{p.label}</p>
-                  <p className="mt-1 text-sm">{p.price}</p>
-                </button>
-              ))}
-            </div>
+            {featureFlags.paidPlans && (
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                {[
+                  { id: 'free', label: 'Free Listing', price: '₹0' },
+                  { id: 'standard', label: 'Standard Boost', price: '₹999' },
+                  { id: 'featured', label: 'Featured Top Pin', price: '₹2,499' },
+                ].map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setTier(p.id as typeof tier)}
+                    className={`rounded-xl border p-3 text-left cursor-pointer ${
+                      tier === p.id ? 'border-[var(--primary)] bg-[var(--primary-soft)] font-bold' : 'border-[var(--border)]'
+                    }`}
+                  >
+                    <p>{p.label}</p>
+                    <p className="mt-1 text-sm">{p.price}</p>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <label className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-[var(--success-soft)] p-3 text-xs cursor-pointer">
               <input type="checkbox" checked={safetyOk} onChange={(e) => setSafetyOk(e.target.checked)} />
@@ -747,7 +772,7 @@ export function EmployerJobsPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <Link to={`/employer/candidates?jobId=${j.id}`}>
-                  <Button variant="soft" size="sm">Applicants</Button>
+                  <Button variant="soft" size="sm">Pipeline ({j.appliesCount ?? 0})</Button>
                 </Link>
                 <Button variant="outline" size="sm" onClick={() => navigate(`/employer/post-job?edit=${j.id}`)}>
                   <Edit2 className="h-3.5 w-3.5" /> Edit
@@ -795,260 +820,7 @@ export function EmployerJobsPage() {
   );
 }
 
-const KANBAN_COLS: { status: ApplicationStatus; label: string }[] = [
-  { status: 'applied', label: 'New' },
-  { status: 'shortlisted', label: 'Shortlisted' },
-  { status: 'interview', label: 'Interview' },
-  { status: 'selected', label: 'Hired' },
-  { status: 'rejected', label: 'Rejected' },
-];
-
-export function EmployerCandidatesPage() {
-  const { user, showToast } = useApp();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const [apps, setApps] = useState<Application[]>([]);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [jobFilter, setJobFilter] = useState(searchParams.get('jobId') || '');
-  const [query, setQuery] = useState('');
-  const [minMatch, setMinMatch] = useState(0);
-  const [sortBy, setSortBy] = useState<'newest' | 'match'>('newest');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selectedApp, setSelectedApp] = useState<Application | null>(null);
-  const [noteInput, setNoteInput] = useState('');
-
-  const load = async () => {
-    if (!user?.companyId) return;
-    const [appList, jobList] = await Promise.all([
-      applicationsService.getCompanyApplications(user.companyId),
-      jobsService.getEmployerJobs(user.companyId),
-    ]);
-    setApps(appList);
-    setJobs(jobList);
-  };
-
-  useEffect(() => {
-    document.title = 'Candidates Kanban — JobzNext Employer';
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.companyId]);
-
-  const moveStatus = async (appId: string, status: ApplicationStatus) => {
-    await applicationsService.updateApplicationStatus(appId, status, noteInput || undefined);
-    showToast(`Moved candidate to ${status}`, 'success');
-    load();
-  };
-
-  const bulkMove = async (status: ApplicationStatus) => {
-    for (const id of selectedIds) {
-      await applicationsService.updateApplicationStatus(id, status);
-    }
-    showToast(`Moved ${selectedIds.length} candidate(s) to ${status}`, 'success');
-    setSelectedIds([]);
-    load();
-  };
-
-  const filteredApps = apps
-    .filter((a) => {
-      if (jobFilter && a.jobId !== jobFilter) return false;
-      if (minMatch > 0 && (a.matchScore || 0) < minMatch) return false;
-      if (query.trim()) {
-        const q = query.trim().toLowerCase();
-        const hay = `${a.seekerName} ${a.jobTitle} ${a.seekerDistrict} ${(a.seekerSkills || []).join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
-    .sort((a, b) =>
-      sortBy === 'match'
-        ? (b.matchScore || 0) - (a.matchScore || 0)
-        : new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime()
-    );
-
-  const exportCsv = () => {
-    const rows = ['Name,Job,District,Match,Status', ...filteredApps.map((a) => `"${a.seekerName}","${a.jobTitle}","${a.seekerDistrict}",${a.matchScore}%,${a.status}`)];
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'candidates-pipeline.csv';
-    a.click();
-  };
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-extrabold">Candidate Pipeline ({filteredApps.length})</h1>
-        <Button variant="outline" size="sm" onClick={exportCsv}>
-          <Download className="h-3.5 w-3.5" /> Export CSV
-        </Button>
-      </div>
-
-      <Card className="p-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
-        <Select label="Filter by Job" value={jobFilter} onChange={(e) => setJobFilter(e.target.value)}>
-          <option value="">All Jobs</option>
-          {jobs.map((j) => (
-            <option key={j.id} value={j.id}>{j.title}</option>
-          ))}
-        </Select>
-        <Input label="Search Candidate / Skills" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, skill, district..." />
-        <Select label="Min Match Score" value={String(minMatch)} onChange={(e) => setMinMatch(Number(e.target.value))}>
-          <option value="0">Any Match</option>
-          <option value="50">50%+</option>
-          <option value="70">70%+</option>
-          <option value="85">85%+</option>
-        </Select>
-        <Select label="Sort By" value={sortBy} onChange={(e) => setSortBy(e.target.value as 'newest' | 'match')}>
-          <option value="newest">Newest First</option>
-          <option value="match">Highest Match Score</option>
-        </Select>
-      </Card>
-
-      {selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--primary)] bg-[var(--primary-soft)] px-4 py-2.5 text-xs">
-          <span className="font-bold">{selectedIds.length} candidate(s) selected</span>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => bulkMove('shortlisted')}>Shortlist Selected</Button>
-            <Button size="sm" variant="outline" onClick={() => bulkMove('rejected')}>Reject Selected</Button>
-            <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>Clear</Button>
-          </div>
-        </div>
-      )}
-
-      {/* Kanban Board */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
-        {KANBAN_COLS.map((col) => {
-          const colApps = filteredApps.filter((a) => a.status === col.status || (col.status === 'applied' && a.status === 'viewed'));
-          return (
-            <div
-              key={col.status}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                const draggedId = e.dataTransfer.getData('text/plain');
-                if (draggedId) moveStatus(draggedId, col.status);
-              }}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 min-h-[320px]"
-            >
-              <div className="mb-3 flex items-center justify-between text-xs font-bold">
-                <span>{col.label}</span>
-                <Badge>{colApps.length}</Badge>
-              </div>
-              <div className="space-y-2.5">
-                {colApps.map((a) => (
-                  <div
-                    key={a.id}
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData('text/plain', a.id)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-xs cursor-grab"
-                  >
-                    <div className="flex items-start justify-between gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedApp(a);
-                          setNoteInput(a.employerNotes || '');
-                        }}
-                        className="text-left font-bold text-[var(--text)] hover:text-[var(--primary)] cursor-pointer"
-                      >
-                        {a.seekerName}
-                      </button>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(a.id)}
-                        onChange={(e) =>
-                          setSelectedIds((prev) =>
-                            e.target.checked ? [...prev, a.id] : prev.filter((id) => id !== a.id)
-                          )
-                        }
-                        aria-label={`Select ${a.seekerName}`}
-                      />
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-[var(--muted)] truncate">{a.jobTitle}</p>
-                    <p className="mt-1 text-[11px] font-semibold text-[var(--primary)] tabular-nums">
-                      {a.matchScore}% match · {a.seekerDistrict}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <Drawer open={Boolean(selectedApp)} onClose={() => setSelectedApp(null)} title={selectedApp?.seekerName || 'Candidate'}>
-        {selectedApp && (
-          <div className="space-y-4 text-xs">
-            <div>
-              <p className="font-bold text-sm">{selectedApp.jobTitle}</p>
-              <p className="text-[var(--muted)]">{selectedApp.seekerDistrict} · Match: {selectedApp.matchScore}%</p>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] p-2">
-                <span className="truncate">Resume: <strong>{selectedApp.resumeName}</strong></span>
-                {selectedApp.resumeId && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      try {
-                        await resumesService.downloadResume(selectedApp.resumeId!, selectedApp.resumeName || 'resume.pdf');
-                      } catch (err) {
-                        showToast(err instanceof Error ? err.message : 'Resume download failed', 'danger');
-                      }
-                    }}
-                  >
-                    <Download className="h-3.5 w-3.5" /> Download
-                  </Button>
-                )}
-              </div>
-              <p className="mt-2">Skills: {(selectedApp.seekerSkills || []).join(', ') || 'Not listed'}</p>
-            </div>
-            <div>
-              <p className="font-bold mb-1">Screening Answers</p>
-              {Object.entries(selectedApp.screeningAnswers || {}).map(([k, v]) => (
-                <p key={k} className="text-[var(--muted)]">{k}: {v}</p>
-              ))}
-            </div>
-            <div>
-              <label className="font-bold block mb-1">Recruiter Notes</label>
-              <textarea
-                rows={3}
-                value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border)] p-2.5"
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="soft"
-                onClick={async () => {
-                  try {
-                    const thr = await notificationsService.createOrGetThread({
-                      seekerId: selectedApp.seekerId,
-                      jobId: selectedApp.jobId,
-                      jobTitle: selectedApp.jobTitle,
-                    });
-                    navigate(`/employer/messages?threadId=${thr.id}`);
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Could not open chat', 'danger');
-                  }
-                }}
-              >
-                <MessageSquare className="h-3.5 w-3.5" /> Message
-              </Button>
-              <Button size="sm" onClick={() => navigate(`/employer/interviews?appId=${selectedApp.id}`)}>
-                <Calendar className="h-3.5 w-3.5" /> Schedule Interview
-              </Button>
-              {KANBAN_COLS.map((c) => (
-                <Button key={c.status} variant="outline" size="sm" onClick={() => moveStatus(selectedApp.id, c.status)}>
-                  Move to {c.label}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
-      </Drawer>
-    </div>
-  );
-}
+export { EmployerCandidatePipelinePage as EmployerCandidatesPage } from './EmployerCandidatePipelinePage';
 
 export function EmployerFindCandidatesPage() {
   const { user, showToast } = useApp();
@@ -1479,7 +1251,7 @@ export function EmployerFindCandidatesPage() {
                         />
                         <Avatar
                           initials={c.avatarInitials || c.name.slice(0, 2).toUpperCase()}
-                          color={c.avatarColor || '#275DF5'}
+                          color={c.avatarColor || '#0052CC'}
                           size="md"
                           src={c.photoUrl}
                           alt={c.name}
@@ -1659,7 +1431,7 @@ export function EmployerFindCandidatesPage() {
             <div className="flex items-center gap-3 border-b border-[var(--border)] pb-3">
               <Avatar
                 initials={activeCandidate.avatarInitials || activeCandidate.name.slice(0, 2).toUpperCase()}
-                color={activeCandidate.avatarColor || '#275DF5'}
+                color={activeCandidate.avatarColor || '#0052CC'}
                 size="lg"
                 src={activeCandidate.photoUrl}
                 alt={activeCandidate.name}
@@ -2123,7 +1895,7 @@ export function EmployerInterviewsPage() {
 }
 
 export function EmployerBillingPage() {
-  const { user, showToast } = useApp();
+  const { user, showToast, featureFlags } = useApp();
   const [plans, setPlans] = useState<SubscriptionPlanItem[]>([]);
   const [activeSub, setActiveSub] = useState<EmployerSubscriptionItem | null>(null);
   const [txns, setTxns] = useState<TransactionRecord[]>([]);
@@ -2214,6 +1986,28 @@ export function EmployerBillingPage() {
       void load();
     }
   };
+
+  if (!featureFlags.paidPlans) {
+    return (
+      <Card className="p-8 text-center space-y-4">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--success-soft)] text-[var(--success)]">
+          <ShieldCheck className="h-6 w-6" />
+        </div>
+        <h1 className="text-xl font-extrabold text-[var(--text)]">Free Access Active</h1>
+        <p className="mx-auto max-w-md text-xs text-[var(--muted)]">
+          JobzNext is currently 100% free for all verified employers. You can post unlimited jobs, unlock Resdex resumes, and manage your recruiting team with zero charges.
+        </p>
+        <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+          <Link to="/employer/post-job">
+            <Button size="sm">Post a Job</Button>
+          </Link>
+          <Link to="/employer">
+            <Button variant="outline" size="sm">Back to Dashboard</Button>
+          </Link>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -2348,7 +2142,7 @@ export function EmployerCompanyTeamPage() {
   const [compPerks, setCompPerks] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [logoInitials, setLogoInitials] = useState('CO');
-  const [logoColor, setLogoColor] = useState('#275DF5');
+  const [logoColor, setLogoColor] = useState('#0052CC');
   const [gst, setGst] = useState('');
   const [cin, setCin] = useState('');
   const [pan, setPan] = useState('');
@@ -2386,7 +2180,7 @@ export function EmployerCompanyTeamPage() {
         setCompPerks((res.company.perks || []).join(', '));
         setLogoUrl(res.company.logoUrl || '');
         setLogoInitials(res.company.logoInitials || res.company.name.slice(0, 2).toUpperCase());
-        setLogoColor(res.company.logoColor || '#275DF5');
+        setLogoColor(res.company.logoColor || '#0052CC');
         setGst(res.company.gstNumber || String(raw.gstin || ''));
         setCin(String(raw.cin || ''));
         setPan(String(raw.pan || ''));
@@ -2755,6 +2549,8 @@ export function EmployerCompanyTeamPage() {
           </div>
         )}
       </Modal>
+
+      <NotificationPreferencesCard />
     </div>
   );
 }

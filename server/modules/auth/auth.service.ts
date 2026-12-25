@@ -18,6 +18,8 @@ import {
 } from '../../core/middleware/auth';
 import { auditService } from '../audit/audit.service';
 import { CompanyModel } from '../companies/company.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { UserModel } from '../users/user.model';
 import { PasswordResetTokenModel } from './passwordReset.model';
 import { OtpCodeModel, RefreshTokenModel } from './refreshToken.model';
@@ -43,25 +45,29 @@ function buildInitials(name: string): string {
 
 function defaultSeekerProfile() {
   return {
-    headline: 'Job Seeker from Andhra Pradesh / Telangana',
+    headline: '',
     seekerCategory: 'fresher',
-    currentDistrict: 'Hyderabad',
-    preferredDistricts: ['Hyderabad'],
-    preferredSectors: ['it-software'],
-    qualification: 'Degree',
+    currentDistrict: '',
+    preferredDistricts: [],
+    preferredSectors: [],
+    qualification: '',
     experienceYears: 0,
-    skills: [
-      { name: 'Communication', level: 'Intermediate', verified: false },
-      { name: 'MS Office', level: 'Intermediate', verified: false },
-    ],
-    languages: ['Telugu', 'English'],
+    skills: [],
+    languages: [],
     certifications: [],
-    expectedSalaryMin: 18000,
-    expectedSalaryMax: 35000,
+    expectedSalaryMin: 0,
+    expectedSalaryMax: 0,
     noticePeriod: 'Immediate',
     hasDrivingLicence: false,
     returningAfterBreak: false,
     privacyMode: 'all',
+    privacySettings: {
+      profileVisibility: 'all',
+      showPhone: true,
+      showEmail: true,
+      showResume: true,
+      allowDocumentSharing: true,
+    },
     hiddenCompanyIds: [],
     blockedCompanyIds: [],
     onboardingCompleted: true,
@@ -85,15 +91,69 @@ async function createCompanyForEmployer(userId: string, name: string, email: str
     description: 'Regional employer registered on JobzNext.',
     perks: ['Timely Pay'],
     logoInitials: buildInitials(name),
-    logoColor: '#275DF5',
+    logoColor: '#0052CC',
     rating: 4.2,
     reviewCount: 0,
     verificationStatus: 'pending',
+    onboardingSubmitted: false,
     planName: 'Free Starter',
     jobCreditsRemaining: 2,
     teamMembers: [{ userId, name, email, role: 'owner' }],
   });
   return companyId;
+}
+
+async function attachCompanyStatus(user: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const role = String(user.role || '');
+  if (!['employer', 'agency', 'recruiter'].includes(role) || !user.companyId) {
+    return user;
+  }
+  const comp = (await CompanyModel.findOne({ id: String(user.companyId) }).lean()) as
+    | Record<string, unknown>
+    | null;
+  if (!comp) return user;
+
+  const verificationStatus = String(comp.verificationStatus || 'pending');
+  const onboardingSubmitted = Boolean(comp.onboardingSubmitted || verificationStatus === 'approved');
+  return {
+    ...user,
+    companyStatus: {
+      id: String(comp.id),
+      name: String(comp.name || ''),
+      verificationStatus,
+      verificationNotes: comp.verificationNotes ? String(comp.verificationNotes) : undefined,
+      onboardingSubmitted,
+      onboardingSubmittedAt: comp.onboardingSubmittedAt ? String(comp.onboardingSubmittedAt) : undefined,
+      gstin: comp.gstin ? String(comp.gstin) : undefined,
+      cin: comp.cin ? String(comp.cin) : undefined,
+      pan: comp.pan ? String(comp.pan) : undefined,
+      verificationDocs: Array.isArray(comp.verificationDocs) ? comp.verificationDocs : [],
+    },
+  };
+}
+
+async function notifyNewAccountWelcome(user: Record<string, unknown>, companyName?: string) {
+  const userId = String(user.id);
+  const role = String(user.role || 'jobseeker');
+  const name = String(user.name || 'User');
+  const isEmployer = role === 'employer' || role === 'agency';
+
+  await notificationService.notifyUsers({
+    userIds: [userId],
+    eventKey: isEmployer ? 'auth.welcome_employer' : 'auth.welcome_seeker',
+    category: 'system',
+    type: 'system',
+    priority: 'high',
+    soundCue: 'success',
+    title: isEmployer ? 'Complete Employer Verification to Get Started' : `Welcome to JobzNext, ${name}!`,
+    body: isEmployer
+      ? 'Please submit your company profile, GSTIN/CIN, and verification documents for Admin approval.'
+      : 'Complete your profile & upload your resume to unlock instant job matches.',
+    link: isEmployer ? '/employer/onboarding' : '/dashboard/profile',
+    email: isEmployer
+      ? emailTemplates.welcomeEmployer(name, companyName)
+      : emailTemplates.welcomeSeeker(name),
+  });
 }
 
 async function issueTokensForUser(
@@ -149,7 +209,7 @@ export const authService = {
       : null;
 
     return {
-      user: u,
+      user: await attachCompanyStatus(u),
       impersonatingFrom: impersonatingFrom
         ? stripInternal(impersonatingFrom as Record<string, unknown>)
         : null,
@@ -200,6 +260,7 @@ export const authService = {
       verified: false,
       blocked: false,
       language: 'en',
+      lastLoginAt: now,
       createdAt: now,
       consents: {
         termsAcceptedAt: now,
@@ -217,7 +278,7 @@ export const authService = {
       ...(input.role === 'jobseeker' ? { profile: defaultSeekerProfile() } : {}),
     });
 
-    const u = stripInternal(created.toObject() as Record<string, unknown>);
+    const u = await attachCompanyStatus(stripInternal(created.toObject() as Record<string, unknown>));
     const { token, refreshToken } = await issueTokensForUser(u);
 
     eventBus.emitAudit({
@@ -229,6 +290,11 @@ export const authService = {
       targetId: String(u.id),
       target: email,
     });
+
+    await notifyNewAccountWelcome(
+      u,
+      input.role === 'employer' || input.role === 'agency' ? `${input.name.trim()} Enterprises` : undefined
+    );
 
     return { user: u, token, refreshToken };
   },
@@ -279,6 +345,24 @@ export const authService = {
         { id: u.id },
         { $set: { failedLoginAttempts: attempts, ...(lockUntil ? { lockUntil } : {}) } }
       );
+      if (lockUntil) {
+        await notificationService.notifyUsers({
+          userIds: [String(u.id)],
+          eventKey: 'auth.account_locked',
+          category: 'security',
+          type: 'system',
+          priority: 'high',
+          soundCue: 'alert',
+          title: 'Security Alert: Account Temporarily Locked',
+          body: '5 failed login attempts were detected. Your account is locked for 15 minutes.',
+          link: '/login',
+          email: emailTemplates.securityAlert(
+            String(u.name || ''),
+            'Account Temporarily Locked',
+            'We detected 5 consecutive failed password attempts on your account. For your protection, sign-in is locked for 15 minutes. You can reset your password if needed.'
+          ),
+        });
+      }
       throw new AppError('Invalid email/phone or password.', 401, 'INVALID_CREDENTIALS');
     }
 
@@ -286,7 +370,7 @@ export const authService = {
     await UserModel.updateOne(
       { id: u.id },
       {
-        $set: { failedLoginAttempts: 0, lockUntil: null },
+        $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: now },
         $push: {
           sessions: {
             $each: [{ id: `sess-${Date.now()}`, device: 'Web Browser', location: 'India', lastActiveAt: now }],
@@ -296,7 +380,7 @@ export const authService = {
       }
     );
 
-    const clean = stripInternal(u);
+    const clean = await attachCompanyStatus(stripInternal(u));
     const { token, refreshToken } = await issueTokensForUser(clean);
 
     return { user: clean, token, refreshToken };
@@ -410,6 +494,7 @@ export const authService = {
         verified: true,
         blocked: false,
         language: 'en',
+        lastLoginAt: now,
         createdAt: now,
         consents: {
           termsAcceptedAt: now,
@@ -429,9 +514,14 @@ export const authService = {
         targetId: id,
         target: email,
       });
+
+      await notifyNewAccountWelcome(
+        user as Record<string, unknown>,
+        roleChoice === 'employer' ? `${displayName} Enterprises` : undefined
+      );
     }
 
-    const clean = stripInternal(user as Record<string, unknown>);
+    const clean = await attachCompanyStatus(stripInternal(user as Record<string, unknown>));
     const { token, refreshToken } = await issueTokensForUser(clean);
 
     return { user: clean, token, refreshToken };
@@ -530,6 +620,23 @@ export const authService = {
       target: String(u.email || u.id),
     });
 
+    await notificationService.notifyUsers({
+      userIds: [String(u.id)],
+      eventKey: 'auth.password_reset_completed',
+      category: 'security',
+      type: 'system',
+      priority: 'high',
+      soundCue: 'success',
+      title: 'Password Changed Successfully',
+      body: 'Your JobzNext password was just reset and old sessions were signed out.',
+      link: '/login',
+      email: emailTemplates.securityAlert(
+        String(u.name || ''),
+        'Your Password Was Changed',
+        'Your JobzNext account password has been reset successfully. All previous device sessions were signed out.'
+      ),
+    });
+
     return { ok: true, message: 'Password has been reset successfully. You can now log in.' };
   },
 
@@ -540,7 +647,7 @@ export const authService = {
     }
     const user = await UserModel.findOne(query).lean();
     if (!user) throw new AppError('Demo account not found', 404, 'DEMO_USER_NOT_FOUND');
-    const u = stripInternal(user as Record<string, unknown>);
+    const u = await attachCompanyStatus(stripInternal(user as Record<string, unknown>));
     if (u.blocked) {
       throw new AppError(`Account blocked: ${u.blockedReason || 'Contact support.'}`, 403, 'USER_BLOCKED');
     }
@@ -649,6 +756,7 @@ export const authService = {
         verified: true,
         blocked: false,
         language: 'en',
+        lastLoginAt: now,
         createdAt: now,
         consents: {
           termsAcceptedAt: now,
@@ -658,9 +766,13 @@ export const authService = {
         ...(roleChoice === 'jobseeker' ? { profile: defaultSeekerProfile() } : {}),
       });
       user = created.toObject();
+      await notifyNewAccountWelcome(
+        user as Record<string, unknown>,
+        roleChoice === 'employer' ? `${displayName} Enterprises` : undefined
+      );
     }
 
-    const u = stripInternal(user as Record<string, unknown>);
+    const u = await attachCompanyStatus(stripInternal(user as Record<string, unknown>));
     if (u.blocked) {
       throw new AppError(`Account blocked: ${u.blockedReason || 'Contact support.'}`, 403, 'USER_BLOCKED');
     }
@@ -699,7 +811,7 @@ export const authService = {
 
     const user = await UserModel.findOne({ id: payload.userId }).lean();
     if (!user) throw new AppError('User not found', 401, 'USER_NOT_FOUND');
-    const u = stripInternal(user as Record<string, unknown>);
+    const u = await attachCompanyStatus(stripInternal(user as Record<string, unknown>));
     if (u.blocked) throw new AppError('Account is blocked', 403, 'USER_BLOCKED');
 
     const newTokens = await issueTokensForUser(u, {
@@ -731,6 +843,21 @@ export const authService = {
       ),
       UserModel.updateOne({ id: userId }, { $set: { sessions: [] } }),
     ]);
+    await notificationService.notifyUsers({
+      userIds: [userId],
+      eventKey: 'auth.sessions_revoked',
+      category: 'security',
+      type: 'system',
+      title: 'Signed Out of All Devices',
+      body: 'All active sessions on other devices have been revoked.',
+      link: '/login',
+      email: (u) =>
+        emailTemplates.securityAlert(
+          String(u.name || ''),
+          'All Device Sessions Signed Out',
+          'You requested to log out of all other devices. All active refresh tokens have been revoked.'
+        ),
+    });
     return { ok: true };
   },
 
@@ -741,7 +868,28 @@ export const authService = {
       { new: true }
     ).lean();
     if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-    return stripInternal(updated as Record<string, unknown>);
+    const clean = stripInternal(updated as Record<string, unknown>);
+    await notificationService.notifyUsers({
+      userIds: [userId],
+      eventKey: 'auth.mfa_toggled',
+      category: 'security',
+      type: 'system',
+      soundCue: 'success',
+      title: enabled ? 'Two-Factor Authentication Enabled' : 'Two-Factor Authentication Disabled',
+      body: enabled
+        ? 'Extra login verification is now active on your account.'
+        : 'Two-factor authentication has been turned off.',
+      link: '/dashboard/settings',
+      email: emailTemplates.securityAlert(
+        String(clean.name || ''),
+        enabled ? 'Two-Factor Authentication Enabled' : 'Two-Factor Authentication Disabled',
+        enabled
+          ? 'Two-factor authentication (2FA) was just enabled on your JobzNext account.'
+          : 'Two-factor authentication (2FA) was just disabled on your JobzNext account.',
+        '/dashboard/settings'
+      ),
+    });
+    return clean;
   },
 
   async verifyEmailWithOtp(userId: string, email: string, code: string) {
@@ -762,6 +910,16 @@ export const authService = {
       { $set: { emailVerified: true, verified: true } },
       { new: true }
     ).lean();
+    await notificationService.notifyUsers({
+      userIds: [userId],
+      eventKey: 'auth.email_verified',
+      category: 'security',
+      type: 'system',
+      soundCue: 'success',
+      title: 'Email Verified Successfully',
+      body: `Your email address ${email} is now verified.`,
+      link: '/dashboard/settings',
+    });
     return updated ? stripInternal(updated as Record<string, unknown>) : { ok: true };
   },
 
@@ -802,7 +960,7 @@ export const authService = {
   async impersonate(adminAuth: AuthTokenPayload, targetUserId: string) {
     const target = await UserModel.findOne({ id: targetUserId }).lean();
     if (!target) throw new AppError('Target user not found', 404, 'USER_NOT_FOUND');
-    const u = stripInternal(target as Record<string, unknown>);
+    const u = await attachCompanyStatus(stripInternal(target as Record<string, unknown>));
 
     const { token, refreshToken } = await issueTokensForUser(u, {
       impersonatedBy: adminAuth.userId,

@@ -4,6 +4,7 @@ import { Edit3, Eye, Plus, Printer, Trash2 } from 'lucide-react';
 import type { AuditLogEntry, Company, CrmLead, SupportTicket, TransactionRecord } from '../../types';
 import { adminService, subscriptionsService, type EmployerSubscriptionItem, type SubscriptionPlanItem } from '../../services/api';
 import { useApp } from '../../store/AppContext';
+import { NotificationPreferencesCard } from '../../components/NotificationPreferencesCard';
 import { Badge, Button, Card, Input, Modal, Select } from '../../components/ui';
 import { DataTable } from '../../components/ui/DataTable';
 
@@ -627,7 +628,7 @@ export function AdminSupportPage() {
       {activeTicket && (() => {
         const replies = (activeTicket as unknown as { replies?: { id?: string; authorEmail?: string; body?: string; isInternal?: boolean; at?: string }[] }).replies || [];
         return (
-          <Card className="border-2 border-[#275df5] p-4 space-y-3">
+          <Card className="border-2 border-[#0052CC] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold">Ticket: {activeTicket.subject}</h2>
@@ -918,6 +919,8 @@ export function AdminSettingsPage() {
           </div>
         )}
       </Modal>
+
+      <NotificationPreferencesCard />
     </div>
   );
 }

@@ -13,7 +13,7 @@ import {
 } from 'recharts';
 import { Check, Download, Edit3, Eye, Plus, RefreshCw, ShieldAlert, Trash2, Upload, X } from 'lucide-react';
 import type { BlacklistEntry, CandidateDocumentItem, Company, CompanyReview, Job } from '../../types';
-import { adminService, jobsService, resumesService } from '../../services/api';
+import { adminService, companiesService, jobsService, resumesService } from '../../services/api';
 import { resizeImageFileToDataUrl } from '../../utils/imageResize';
 import { useApp } from '../../store/AppContext';
 import { AlertBox, Avatar, Badge, Button, Card, Input, Modal, Select, Skeleton } from '../../components/ui';
@@ -21,6 +21,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { StatCard } from '../../components/cards/DomainCards';
 
 export function AdminDashboardPage() {
+  const { featureFlags } = useApp();
   const [snap, setSnap] = useState<Awaited<ReturnType<typeof adminService.getDashboardOverview>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,16 +107,18 @@ export function AdminDashboardPage() {
         <Link to="/admin/support" className="block transition-transform hover:-translate-y-0.5">
           <StatCard label="Open Tickets" value={snap.kpis.openTickets} subtext="Support & Fraud" />
         </Link>
-        <Link to="/admin/payments" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard label="Revenue (Paid)" value={`₹${snap.kpis.revenueInr.toLocaleString('en-IN')}`} subtext="Incl. 18% GST" />
-        </Link>
+        {featureFlags.paidPlans && (
+          <Link to="/admin/payments" className="block transition-transform hover:-translate-y-0.5">
+            <StatCard label="Revenue (Paid)" value={`₹${snap.kpis.revenueInr.toLocaleString('en-IN')}`} subtext="Incl. 18% GST" />
+          </Link>
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold">Platform Growth (Last 6 Months Signups)</h2>
-            <Link to="/admin/reports" className="text-xs font-semibold text-[#275df5] hover:underline">
+            <Link to="/admin/reports" className="text-xs font-semibold text-[#0052CC] hover:underline">
               Full Reports →
             </Link>
           </div>
@@ -126,7 +129,7 @@ export function AdminDashboardPage() {
                 <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                 <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
                 <Tooltip />
-                <Area type="monotone" dataKey="signups" stroke="#275df5" fill="#275df5" fillOpacity={0.15} />
+                <Area type="monotone" dataKey="signups" stroke="#0052CC" fill="#0052CC" fillOpacity={0.15} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -141,7 +144,7 @@ export function AdminDashboardPage() {
                 <XAxis dataKey="sector" tick={{ fontSize: 10 }} />
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#275df5" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" fill="#0052CC" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -154,7 +157,7 @@ export function AdminDashboardPage() {
           {snap.recentAudits.slice(0, 8).map((a) => (
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
               <div>
-                <span className="font-mono font-bold text-[#275df5]">{a.action}</span>{' '}
+                <span className="font-mono font-bold text-[#0052CC]">{a.action}</span>{' '}
                 <span className="text-[var(--muted)]">on</span>{' '}
                 <span className="font-semibold">{a.target}</span>{' '}
                 {a.afterSummary && <span className="text-[var(--muted)]">({a.afterSummary})</span>}
@@ -171,69 +174,123 @@ export function AdminDashboardPage() {
 }
 
 export function AdminVerificationPage() {
-  const { user, showToast } = useApp();
+  const { user, showToast, featureFlags } = useApp();
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [identityDocs, setIdentityDocs] = useState<(CandidateDocumentItem & { ownerName: string; ownerEmail: string })[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [companyDocs, setCompanyDocs] = useState<(CandidateDocumentItem & { docType?: string })[]>([]);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<
+    'ready' | 'needs_info' | 'approved' | 'rejected' | 'unsubmitted' | 'all'
+  >('ready');
   const [editing, setEditing] = useState<Company | null>(null);
   const [notes, setNotes] = useState('');
 
   const load = async () => {
-    const [s, docsRes] = await Promise.all([
-      adminService.getDashboardSnapshot(),
-      adminService.listResumes({ category: 'identity', limit: 50 }).catch(() => ({ items: [] })),
-    ]);
+    const s = await adminService.getDashboardSnapshot();
     setCompanies(s.companies);
-    setIdentityDocs((docsRes.items || []) as (CandidateDocumentItem & { ownerName: string; ownerEmail: string })[]);
   };
 
   useEffect(() => {
     document.title = 'Verification Queue — JobzNext Admin';
-    load();
+    void load();
   }, []);
 
+  const openReview = async (c: Company) => {
+    setEditing(c);
+    setNotes(c.verificationNotes || '');
+    setCompanyDocs([]);
+    setDocsLoading(true);
+    try {
+      const docs = await companiesService.listDocuments(c.id);
+      setCompanyDocs(docs);
+    } catch {
+      setCompanyDocs([]);
+    } finally {
+      setDocsLoading(false);
+    }
+  };
+
   const act = async (id: string, status: Company['verificationStatus'], customNotes?: string) => {
+    if ((status === 'needs_info' || status === 'rejected') && !customNotes?.trim()) {
+      showToast('Please enter Verification Remarks explaining what needs to be updated or why it was rejected.', 'warning');
+      return;
+    }
     await adminService.verifyCompany(
       id,
       status,
-      customNotes || `Reviewed by ${user?.email}`,
+      customNotes?.trim() || `Approved by ${user?.email || 'Admin'}`,
       user?.email || 'admin'
     );
     showToast(`Company marked ${status}`, 'success');
     setEditing(null);
-    load();
+    await load();
   };
 
-  const filtered =
-    statusFilter === 'all' ? companies : companies.filter((c) => c.verificationStatus === statusFilter);
+  const isSubmitted = (c: Company) =>
+    Boolean(c.onboardingSubmitted || c.verificationStatus === 'approved' || (c.verificationDocs && c.verificationDocs.length > 0));
+
+  const readyCount = companies.filter((c) => c.verificationStatus === 'pending' && isSubmitted(c)).length;
+  const unsubmittedCount = companies.filter((c) => c.verificationStatus === 'pending' && !isSubmitted(c)).length;
+
+  const filtered = companies.filter((c) => {
+    if (statusFilter === 'all') return true;
+    if (statusFilter === 'ready') return c.verificationStatus === 'pending' && isSubmitted(c);
+    if (statusFilter === 'unsubmitted') return c.verificationStatus === 'pending' && !isSubmitted(c);
+    return c.verificationStatus === statusFilter;
+  });
+
+  const tabs: { key: typeof statusFilter; label: string }[] = [
+    { key: 'ready', label: `Ready for Review (${readyCount})` },
+    { key: 'needs_info', label: `Needs Info (${companies.filter((c) => c.verificationStatus === 'needs_info').length})` },
+    { key: 'approved', label: `Approved (${companies.filter((c) => c.verificationStatus === 'approved').length})` },
+    { key: 'rejected', label: `Rejected (${companies.filter((c) => c.verificationStatus === 'rejected').length})` },
+    { key: 'unsubmitted', label: `Unsubmitted (${unsubmittedCount})` },
+    { key: 'all', label: `All (${companies.length})` },
+  ];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-extrabold">Employer Verification Queue</h1>
-        <div className="flex gap-1.5">
-          {(['all', 'pending', 'needs_info', 'approved', 'rejected'] as const).map((st) => (
+        <div>
+          <h1 className="text-xl font-extrabold">Employer Verification Queue</h1>
+          <p className="text-xs text-[var(--muted)]">
+            Review company profile, GSTIN/CIN/PAN, and KYC documents before unlocking Employer Portal access.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {tabs.map((t) => (
             <Button
-              key={st}
+              key={t.key}
               size="sm"
-              variant={statusFilter === st ? 'primary' : 'outline'}
-              onClick={() => setStatusFilter(st)}
+              variant={statusFilter === t.key ? 'primary' : 'outline'}
+              onClick={() => setStatusFilter(t.key)}
             >
-              {st.replace('_', ' ')}
+              {t.label}
             </Button>
           ))}
         </div>
       </div>
 
       {editing && (
-        <Card className="border-2 border-[#275df5] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold">Edit & Verify: {editing.name}</h2>
+        <Card className="border-2 border-[#0052CC] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold">Review & Verify: {editing.name}</h2>
+              <Badge tone={isSubmitted(editing) ? 'info' : 'warning'}>
+                {isSubmitted(editing) ? 'Onboarding Submitted' : 'Unsubmitted Draft'}
+              </Badge>
+            </div>
             <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
               <X className="h-4 w-4" />
             </Button>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+
+          {!isSubmitted(editing) && (
+            <AlertBox tone="warning" title="Onboarding Not Submitted Yet">
+              This employer has not completed the 3-step onboarding & document upload yet. Wait for submission or request info.
+            </AlertBox>
+          )}
+
+          <div className={`grid gap-3 ${featureFlags.paidPlans ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
             <Input
               label="Company Name"
               value={editing.name}
@@ -241,22 +298,33 @@ export function AdminVerificationPage() {
             />
             <Input
               label="GSTIN"
-              value={editing.gstNumber || (editing as unknown as { gstin?: string }).gstin || ''}
-              onChange={(e) => setEditing({ ...editing, gstNumber: e.target.value })}
+              value={editing.gstNumber || editing.gstin || ''}
+              onChange={(e) => setEditing({ ...editing, gstNumber: e.target.value, gstin: e.target.value })}
             />
-            <Input
-              label="Job Credits"
-              type="number"
-              value={String(editing.credits ?? (editing as unknown as { jobCreditsRemaining?: number }).jobCreditsRemaining ?? 0)}
-              onChange={(e) =>
-                setEditing({ ...editing, credits: Number(e.target.value) })
-              }
-            />
+            {featureFlags.paidPlans && (
+              <Input
+                label="Job Credits"
+                type="number"
+                value={String(editing.credits ?? (editing as unknown as { jobCreditsRemaining?: number }).jobCreditsRemaining ?? 0)}
+                onChange={(e) =>
+                  setEditing({ ...editing, credits: Number(e.target.value) })
+                }
+              />
+            )}
           </div>
+
+          <div className="grid gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs sm:grid-cols-3">
+            <p><strong>CIN:</strong> {editing.cin || editing.cinNumber || '—'}</p>
+            <p><strong>PAN:</strong> {editing.pan || editing.panNumber || '—'}</p>
+            <p><strong>Sector / Size:</strong> {editing.sector} · {editing.size}</p>
+            <p className="sm:col-span-2"><strong>Office Address:</strong> {editing.address || '—'} ({editing.district}, {editing.state})</p>
+            <p><strong>Website:</strong> {editing.website || '—'}</p>
+          </div>
+
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3">
             <Avatar
               initials={editing.logoInitials || editing.name.slice(0, 2).toUpperCase()}
-              color={editing.logoColor || '#275DF5'}
+              color={editing.logoColor || '#0052CC'}
               size="md"
               src={editing.logoUrl}
               alt={editing.name}
@@ -269,7 +337,7 @@ export function AdminVerificationPage() {
                 placeholder="https://..."
               />
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold hover:border-[#275df5]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold hover:border-[#0052CC]">
               <Upload className="h-3.5 w-3.5" /> Upload Logo
               <input
                 type="file"
@@ -296,51 +364,64 @@ export function AdminVerificationPage() {
               </Button>
             )}
           </div>
-          <Input
-            label="Verification Remarks"
-            placeholder="e.g., GSTIN verified against MCA portal"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-          {identityDocs.filter((d) => d.name.startsWith('Company_')).length > 0 && (
-            <div className="space-y-1.5 rounded-xl border border-[var(--border)] p-3 text-xs">
-              <p className="font-bold">Uploaded Verification Documents</p>
-              {identityDocs
-                .filter((d) => d.name.startsWith('Company_'))
-                .slice(0, 6)
-                .map((d) => (
-                  <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/50 pb-1.5">
-                    <span>
-                      <strong>{d.name}</strong> ({d.ownerEmail}) · <Badge tone={d.verificationStatus === 'verified' ? 'success' : 'warning'}>{d.verificationStatus}</Badge>
-                    </span>
-                    <div className="flex gap-1.5">
-                      <a
-                        href={resumesService.getDownloadPath(d.id)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:underline"
-                      >
-                        <Download className="h-3 w-3" /> View
-                      </a>
+
+          <div className="space-y-2 rounded-xl border border-[var(--border)] p-3.5 text-xs">
+            <p className="font-bold">Company Verification Documents ({companyDocs.length})</p>
+            {docsLoading ? (
+              <p className="text-[var(--muted)]">Loading uploaded documents…</p>
+            ) : companyDocs.length === 0 ? (
+              <p className="text-[var(--muted)]">No verification documents uploaded for this company yet.</p>
+            ) : (
+              companyDocs.map((d) => (
+                <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/50 pb-2 last:border-b-0 last:pb-0">
+                  <div>
+                    <p className="font-semibold">{d.name}</p>
+                    <p className="text-[11px] text-[var(--muted)]">
+                      {d.docType || 'Business KYC'} · {d.sizeKb} KB ·{' '}
+                      <Badge tone={d.verificationStatus === 'verified' ? 'success' : 'warning'}>
+                        {d.verificationStatus}
+                      </Badge>
+                    </p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <a
+                      href={resumesService.getDownloadPath(d.id)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 font-semibold text-[var(--primary)] hover:bg-[var(--primary-soft)]"
+                    >
+                      <Download className="h-3 w-3" /> View
+                    </a>
+                    {d.verificationStatus !== 'verified' && (
                       <Button
                         size="sm"
                         variant="soft"
                         onClick={async () => {
                           await adminService.verifyResume(d.id, 'verified');
                           showToast('Document marked verified', 'success');
-                          void load();
+                          void openReview(editing);
                         }}
                       >
                         Verify Doc
                       </Button>
-                    </div>
+                    )}
                   </div>
-                ))}
-            </div>
-          )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <Input
+            label="Verification Remarks (shown to Employer if Request Info / Rejected)"
+            placeholder="e.g., GSTIN verified against MCA portal / Please upload clearer GST certificate"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
+              variant="outline"
               onClick={async () => {
                 await adminService.updateCompanyAdmin(editing.id, {
                   name: editing.name,
@@ -353,18 +434,18 @@ export function AdminVerificationPage() {
                 } as Partial<Company>);
                 showToast('Company details saved', 'success');
                 setEditing(null);
-                load();
+                await load();
               }}
             >
               Save Details
             </Button>
-            <Button size="sm" variant="soft" onClick={() => act(editing.id, 'approved', notes)}>
-              Approve
+            <Button size="sm" onClick={() => void act(editing.id, 'approved', notes)}>
+              <Check className="h-3.5 w-3.5" /> Approve & Unlock Employer
             </Button>
-            <Button size="sm" variant="outline" onClick={() => act(editing.id, 'needs_info', notes)}>
+            <Button size="sm" variant="outline" onClick={() => void act(editing.id, 'needs_info', notes)}>
               Request Info
             </Button>
-            <Button size="sm" variant="danger" onClick={() => act(editing.id, 'rejected', notes)}>
+            <Button size="sm" variant="danger" onClick={() => void act(editing.id, 'rejected', notes)}>
               Reject
             </Button>
           </div>
@@ -373,7 +454,7 @@ export function AdminVerificationPage() {
 
       <DataTable
         data={filtered}
-        getSearchText={(c) => `${c.name} ${c.district} ${c.gstNumber || ''}`}
+        getSearchText={(c) => `${c.name} ${c.district} ${c.gstNumber || c.gstin || ''} ${c.cin || ''} ${c.pan || ''}`}
         exportFilename="companies-verification.csv"
         columns={[
           {
@@ -383,18 +464,40 @@ export function AdminVerificationPage() {
               <div className="flex items-center gap-2.5">
                 <Avatar
                   initials={c.logoInitials || c.name.slice(0, 2).toUpperCase()}
-                  color={c.logoColor || '#275DF5'}
+                  color={c.logoColor || '#0052CC'}
                   size="sm"
                   src={c.logoUrl}
                   alt={c.name}
                 />
-                <span className="font-bold">{c.name}</span>
+                <div>
+                  <span className="font-bold block">{c.name}</span>
+                  <span className="text-[11px] text-[var(--muted)]">{c.sector}</span>
+                </div>
               </div>
             ),
             exportValue: (c) => c.name,
           },
           { key: 'district', header: 'District', render: (c) => `${c.district}, ${c.state}` },
-          { key: 'gst', header: 'GSTIN / CIN', render: (c) => <span className="font-mono text-[11px]">{c.gstNumber || 'Not uploaded'}</span> },
+          {
+            key: 'gst',
+            header: 'GSTIN / CIN / PAN',
+            render: (c) => (
+              <span className="font-mono text-[11px]">
+                {c.gstNumber || c.gstin || c.cin || c.pan || 'Not provided'}
+              </span>
+            ),
+          },
+          {
+            key: 'onboarding',
+            header: 'Submission',
+            render: (c) => (
+              <div className="text-[11px]">
+                <Badge tone={isSubmitted(c) ? 'info' : 'neutral'}>
+                  {isSubmitted(c) ? `Submitted (${c.verificationDocs?.length || 0} docs)` : 'Not submitted'}
+                </Badge>
+              </div>
+            ),
+          },
           {
             key: 'status',
             header: 'Status',
@@ -409,15 +512,14 @@ export function AdminVerificationPage() {
             header: 'Actions',
             render: (c) => (
               <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="outline" onClick={() => { setEditing(c); setNotes(''); }}>
-                  <Edit3 className="h-3 w-3" /> Edit
+                <Button size="sm" variant="outline" onClick={() => void openReview(c)}>
+                  <Edit3 className="h-3 w-3" /> Review
                 </Button>
-                <Button size="sm" variant="soft" onClick={() => act(c.id, 'approved')}>
-                  <Check className="h-3 w-3" /> Approve
-                </Button>
-                <Button size="sm" variant="danger" onClick={() => act(c.id, 'rejected')}>
-                  <X className="h-3 w-3" />
-                </Button>
+                {c.verificationStatus !== 'approved' && (
+                  <Button size="sm" variant="soft" onClick={() => void act(c.id, 'approved')}>
+                    <Check className="h-3 w-3" /> Approve
+                  </Button>
+                )}
               </div>
             ),
           },
@@ -488,7 +590,7 @@ export function AdminModerationPage() {
           </div>
 
           {editingJob && (
-            <Card className="border-2 border-[#275df5] p-4 space-y-3">
+            <Card className="border-2 border-[#0052CC] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold">Edit Job: {editingJob.title}</h2>
                 <Button size="sm" variant="ghost" onClick={() => setEditingJob(null)}>
@@ -539,7 +641,7 @@ export function AdminModerationPage() {
           )}
 
           {selectedJobIds.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#275df5] bg-blue-50/60 dark:bg-blue-950/30 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0052CC] bg-blue-50/60 dark:bg-blue-950/30 px-4 py-2 text-xs">
               <span className="font-bold">{selectedJobIds.length} job(s) selected</span>
               <div className="flex gap-2">
                 <Button
@@ -602,7 +704,7 @@ export function AdminModerationPage() {
                   const comp = companyMap[j.companyId];
                   const logoUrl = j.companyLogoUrl || comp?.logoUrl;
                   const initials = j.companyLogoInitials || comp?.logoInitials || (j.companyName || 'CO').slice(0, 2).toUpperCase();
-                  const color = j.companyLogoColor || comp?.logoColor || '#275DF5';
+                  const color = j.companyLogoColor || comp?.logoColor || '#0052CC';
                   return (
                     <div className="flex items-center gap-2">
                       <Avatar initials={initials} color={color} size="sm" src={logoUrl} alt={j.companyName} />

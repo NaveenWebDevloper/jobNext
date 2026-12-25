@@ -55,17 +55,31 @@ const CandidateViewLogSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     companyId: { type: String, required: true, index: true },
+    companyName: { type: String },
+    sector: { type: String },
     recruiterUserId: { type: String, required: true },
     candidateId: { type: String, required: true, index: true },
     action: {
       type: String,
-      enum: ['profile_view', 'resume_download', 'contact', 'shortlist'],
+      enum: [
+        'profile_view',
+        'resume_download',
+        'contact',
+        'shortlist',
+        'search_appearance',
+        'interest_shared',
+      ],
       default: 'profile_view',
     },
+    keywords: { type: String },
+    jobId: { type: String },
+    dedupeKey: { type: String, index: true },
     viewedAt: { type: String, default: () => new Date().toISOString(), index: true },
   },
   baseSchemaOptions
 );
+
+CandidateViewLogSchema.index({ candidateId: 1, action: 1, viewedAt: -1 });
 
 export const CandidateViewLogModel =
   mongoose.models.CandidateViewLog ||

@@ -9,8 +9,11 @@ import { assertRecruiterPermission } from '../../core/middleware/companyAccess';
 import { asyncHandler } from '../../core/middleware/validate';
 import { fileStorage } from '../../core/storage';
 import { ApplicationModel } from '../applications/application.model';
+import { auditService } from '../audit/audit.service';
 import { EmployerSubscriptionModel } from '../billing/billing.model';
 import { CompanyModel } from '../companies/company.model';
+import { emailTemplates } from '../notifications/emailTemplates';
+import { notificationService } from '../notifications/notification.service';
 import { CandidateViewLogModel } from '../recruiter/recruiter.model';
 import { CandidateDocumentModel } from './candidateDocument.model';
 import { UserModel } from './user.model';
@@ -183,7 +186,7 @@ const GOOGLE_FONTS_LINK =
 function renderBuilderResumeHtml(owner: Record<string, unknown>, entry: Record<string, unknown>): string {
   const d = (entry.data as Record<string, unknown>) || {};
   const p = (owner.profile as Record<string, unknown>) || {};
-  const tokens = resolveDesignTokens(d as unknown as ResumeBuilderData, '#275DF5');
+  const tokens = resolveDesignTokens(d as unknown as ResumeBuilderData, '#0052CC');
   const darkHeader = isDarkHex(tokens.headerBg);
   const headerText = darkHeader ? '#FFFFFF' : '#0F172A';
   const headerMuted = darkHeader ? 'rgba(255,255,255,0.82)' : '#475569';
@@ -358,10 +361,13 @@ resumeRouter.get(
         }
       }
 
-      // Active job applicants are free; Resdex downloads consume 1 credit once per candidate per company
+      // Active job applicants are free; Resdex downloads consume 1 credit once per candidate per company (when paidPlans enabled)
       if (companyId) {
-        const hasApplied = await ApplicationModel.findOne({ seekerId: ownerId, companyId }).lean();
-        if (!hasApplied) {
+        const [hasApplied, paidPlansEnabled] = await Promise.all([
+          ApplicationModel.findOne({ seekerId: ownerId, companyId }).lean(),
+          auditService.isPaidPlansEnabled(),
+        ]);
+        if (paidPlansEnabled && !hasApplied) {
           const alreadyUnlocked = await CandidateViewLogModel.findOne({
             companyId,
             candidateId: ownerId,
@@ -413,6 +419,27 @@ resumeRouter.get(
           candidateId: ownerId,
           action: 'resume_download',
           viewedAt: new Date().toISOString(),
+        });
+
+        const compName = String((company as Record<string, unknown> | null)?.name || 'An employer');
+        await notificationService.notifyUsers({
+          userIds: [ownerId],
+          eventKey: 'profile.resume_downloaded',
+          category: 'profileViews',
+          type: 'system',
+          soundCue: 'success',
+          title: `${compName} downloaded your resume`,
+          body: `Recruiter from ${compName} downloaded "${resumeName}".`,
+          link: '/dashboard',
+          dedupeKey: `resume_dl_${companyId}_${ownerId}`,
+          dedupeWindowMs: 24 * 60 * 60 * 1000,
+          emailDedupeWindowMs: 24 * 60 * 60 * 1000,
+          email: (cand) =>
+            emailTemplates.profileActivity(
+              String(cand.name || 'Candidate'),
+              compName,
+              `downloaded your resume (${resumeName})`
+            ),
         });
       }
 

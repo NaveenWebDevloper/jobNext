@@ -370,7 +370,7 @@ export function HomePage() {
         >
           <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3">
             <div className="flex flex-1 flex-wrap items-center justify-center gap-3 text-center">
-              <span className="inline-flex items-center gap-1 rounded-md bg-orange-600 px-2 py-0.5 text-[10px] font-bold text-white">
+              <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-[#FF7A00] to-[#DC1E00] px-2 py-0.5 text-[10px] font-bold text-white">
                 DRIVE’26
               </span>
               <p className="text-xs font-semibold text-[var(--text)]">
@@ -482,10 +482,10 @@ export function HomePage() {
       {heroVisible && (
         <section
           ref={heroRef}
-          className="border-b border-[var(--border)] py-12 md:py-16"
+          className="relative overflow-hidden border-b border-[var(--border)] py-12 md:py-16"
           style={{
             background:
-              'linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%)',
+              'radial-gradient(600px circle at 15% 10%, rgba(0, 82, 204, 0.08), transparent 60%), radial-gradient(560px circle at 85% 20%, rgba(255, 107, 0, 0.07), transparent 60%), linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%)',
           }}
         >
           <div className="mx-auto max-w-[1160px] px-4 text-center">
@@ -625,9 +625,9 @@ export function HomePage() {
             {/* Trust Line with 3 Overlapping Avatars & Animated Counters */}
             <div className="mt-7 flex flex-wrap items-center justify-center gap-4 text-xs text-[var(--muted)]">
               <div className="flex items-center -space-x-2">
-                <Avatar initials="SR" color="#275DF5" size="sm" />
-                <Avatar initials="KV" color="#0F766E" size="sm" />
-                <Avatar initials="PL" color="#D97706" size="sm" />
+                <Avatar initials="SR" color="#0052CC" size="sm" />
+                <Avatar initials="KV" color="#0088FF" size="sm" />
+                <Avatar initials="PL" color="#FF6B00" size="sm" />
               </div>
               <p>
                 {t('hero.trustedBy')}{' '}

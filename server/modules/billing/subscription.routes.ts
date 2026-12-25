@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../core/middleware/auth';
-import { getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
+import { assertVerifiedCompany, getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { UserModel } from '../users/user.model';
@@ -77,6 +77,7 @@ subscriptionRouter.post(
   requireAuth,
   requireRole('employer', 'agency', 'admin'),
   asyncHandler(async (req, res) => {
+    await assertVerifiedCompany(req, req.body?.companyId);
     const { companyId } = await getAuthorizedCompanyContext(req, req.body?.companyId);
     const order = await billingService.createOrder({
       companyId,
@@ -114,6 +115,7 @@ paymentRouter.post(
   requireAuth,
   requireRole('employer', 'agency', 'admin'),
   asyncHandler(async (req, res) => {
+    await assertVerifiedCompany(req, req.body?.companyId);
     const { companyId } = await getAuthorizedCompanyContext(req, req.body?.companyId);
     const order = await billingService.createOrder({
       companyId,

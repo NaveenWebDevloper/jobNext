@@ -12,7 +12,10 @@ import { EmployerSubscriptionModel, SubscriptionPlanModel, TransactionModel } fr
 import { PromoBannerModel } from '../modules/cms/cms.model';
 import { InterviewModel } from '../modules/interviews/interview.model';
 import { JobModel } from '../modules/jobs/job.model';
-import { RecruiterFolderModel } from '../modules/recruiter/recruiter.model';
+import { NotificationModel } from '../modules/messaging/messaging.model';
+import { EmailLogModel } from '../modules/notifications/emailLog.model';
+import { CompanyModel } from '../modules/companies/company.model';
+import { RecruiterFolderModel, CandidateViewLogModel } from '../modules/recruiter/recruiter.model';
 import { SupportTicketModel } from '../modules/support/support.model';
 import { CandidateDocumentModel } from '../modules/users/candidateDocument.model';
 import { UserModel } from '../modules/users/user.model';
@@ -33,6 +36,7 @@ const cleanupIds = {
   txnOrderIds: [] as string[],
   bannerIds: [] as string[],
   ticketIds: [] as string[],
+  companyIds: [] as string[],
 };
 
 async function api(
@@ -72,6 +76,9 @@ after(async () => {
   await Promise.allSettled([
     cleanupIds.userEmails.length ? UserModel.deleteMany({ email: { $in: cleanupIds.userEmails } }) : Promise.resolve(),
     cleanupIds.userIds.length ? RefreshTokenModel.deleteMany({ userId: { $in: cleanupIds.userIds } }) : Promise.resolve(),
+    cleanupIds.userIds.length ? NotificationModel.deleteMany({ userId: { $in: cleanupIds.userIds } }) : Promise.resolve(),
+    cleanupIds.userIds.length ? EmailLogModel.deleteMany({ userId: { $in: cleanupIds.userIds } }) : Promise.resolve(),
+    cleanupIds.companyIds.length ? CompanyModel.deleteMany({ id: { $in: cleanupIds.companyIds } }) : Promise.resolve(),
     cleanupIds.jobIds.length ? JobModel.deleteMany({ id: { $in: cleanupIds.jobIds } }) : Promise.resolve(),
     cleanupIds.appIds.length ? ApplicationModel.deleteMany({ id: { $in: cleanupIds.appIds } }) : Promise.resolve(),
     cleanupIds.alertIds.length ? JobAlertModel.deleteMany({ id: { $in: cleanupIds.alertIds } }) : Promise.resolve(),
@@ -264,6 +271,7 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
   const seekerUser = (seekerLogin.data as { user: { id: string } }).user;
   const empToken = (empReg.data as { token: string }).token;
   const empUser = (empReg.data as { user: { companyId: string } }).user;
+  if (empUser.companyId) cleanupIds.companyIds.push(empUser.companyId);
   const adminToken = (adminLogin.data as { token: string }).token;
 
   // Facets & Walk-ins & Govt
@@ -275,6 +283,70 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
   assert.equal(facets.status, 200);
   assert.equal(walkins.status, 200);
   assert.equal(govt.status, 200);
+
+  // Unverified employer cannot post jobs before completing onboarding & Admin approval
+  const unverifiedPost = await api('/api/v1/jobs', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      companyId: empUser.companyId,
+      title: 'Blocked Until Verified',
+      sector: 'it-software',
+      state: 'TS',
+      district: 'Hyderabad',
+    },
+  });
+  assert.equal(unverifiedPost.status, 403);
+  assert.equal((unverifiedPost.data as { code?: string }).code, 'COMPANY_NOT_VERIFIED');
+
+  // Upload company KYC doc & submit verification
+  const compDocUpload = await api('/api/v1/candidate/documents', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      name: 'Company_GST_Cert.png',
+      category: 'identity',
+      mimeType: 'image/png',
+      dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      companyId: empUser.companyId,
+      docType: 'GST Certificate',
+    },
+  });
+  assert.equal(compDocUpload.status, 201);
+  cleanupIds.docIds.push((compDocUpload.data as { id: string }).id);
+
+  const submitVerif = await api(`/api/v1/companies/${empUser.companyId}/submit-verification`, {
+    method: 'POST',
+    token: empToken,
+    body: {
+      name: 'Test4 Tech Pvt Ltd',
+      sector: 'it-software',
+      state: 'TS',
+      district: 'Hyderabad',
+      gstin: '36AABCU9603R1ZM',
+      address: 'HITEC City, Hyderabad',
+    },
+  });
+  assert.equal(submitVerif.status, 200);
+  assert.equal((submitVerif.data as { onboardingSubmitted?: boolean }).onboardingSubmitted, true);
+
+  const empSess = await api('/api/v1/auth/session', { token: empToken });
+  assert.equal(empSess.status, 200);
+  const empSessStatus = (empSess.data as { user: { companyStatus?: { onboardingSubmitted?: boolean; verificationStatus?: string } } }).user.companyStatus;
+  assert.equal(empSessStatus?.onboardingSubmitted, true);
+  assert.equal(empSessStatus?.verificationStatus, 'pending');
+
+  const compDocsCheck = await api(`/api/v1/companies/${empUser.companyId}/documents`, { token: adminToken });
+  assert.equal(compDocsCheck.status, 200);
+  assert.ok(Array.isArray(compDocsCheck.data) && (compDocsCheck.data as unknown[]).length >= 1);
+
+  // Admin approves the employer company -> unlocks Employer Portal & job posting
+  const adminVerifyEmp = await api(`/api/v1/companies/${empUser.companyId}/verify`, {
+    method: 'POST',
+    token: adminToken,
+    body: { status: 'approved', notes: 'GST verified in test' },
+  });
+  assert.equal(adminVerifyEmp.status, 200);
 
   // Create job with readable slug + future expiry + idempotencyKey
   const idemKey = `idem-test-${Date.now()}`;
@@ -501,6 +573,18 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
     body: { keywords: 'React OR Telugu', limit: 5 },
   });
   assert.equal(resdex.status, 200);
+  const resdexItems = (resdex.data as { items: { id: string }[] }).items || [];
+  if (resdexItems.length > 0) {
+    // Admin-verified employer sees candidate phone & email by default
+    const verifiedCand = await api(`/api/v1/recruiter/candidates/${resdexItems[0].id}`, {
+      token: empToken,
+    });
+    assert.equal(verifiedCand.status, 200);
+    const candData = (verifiedCand.data as { candidate: { contactUnlocked: boolean; phone: string; email: string } }).candidate;
+    assert.equal(candData.contactUnlocked, true);
+    assert.notEqual(candData.phone, 'Hidden by candidate privacy');
+    assert.notEqual(candData.email, 'Hidden by candidate privacy');
+  }
 
   const folder = await api('/api/v1/recruiter/folders', {
     method: 'POST',
@@ -599,6 +683,12 @@ test('5. Subscriptions, Razorpay Create-Order / Verify / Idempotent Webhook, CMS
   const empUser = (empLogin.data as { user: { companyId: string } }).user;
   const adminToken = (adminLogin.data as { token: string }).token;
 
+  await api(`/api/v1/companies/${empUser.companyId}/verify`, {
+    method: 'POST',
+    token: adminToken,
+    body: { status: 'approved', notes: 'Ensure demo company verified for billing test' },
+  });
+
   // Dynamic Plan Creation & Listing
   const plans = await api('/api/v1/subscriptions/plans');
   assert.equal(plans.status, 200);
@@ -680,6 +770,15 @@ test('5. Subscriptions, Razorpay Create-Order / Verify / Idempotent Webhook, CMS
   assert.equal(auditLogs.status, 200);
   assert.equal(aiScam.status, 200);
   assert.equal(aiJd.status, 200);
+  const aiJdBody = aiJd.data as {
+    description: string;
+    structured?: { overview: string; responsibilities: string[]; requirements: string[] };
+    skills: string[];
+  };
+  assert.ok(aiJdBody.description.includes('Key Responsibilities:'));
+  assert.ok(aiJdBody.description.includes('Requirements & Qualifications:'));
+  assert.ok(aiJdBody.description.includes('\n• '));
+  assert.ok(Array.isArray(aiJdBody.structured?.responsibilities) && aiJdBody.structured!.responsibilities.length >= 3);
 
   // Resume ATS & Enhance endpoints
   const [atsAnalyze, atsTailor, enhanceBullets, enhanceKeywords] = await Promise.all([
@@ -766,4 +865,436 @@ test('5. Subscriptions, Razorpay Create-Order / Verify / Idempotent Webhook, CMS
   });
   assert.equal(ticket.status, 201);
   cleanupIds.ticketIds.push((ticket.data as { id: string }).id);
+});
+
+test('8. Notifications & Email Hub: Registration, Apply, Status Update, Preferences & Cleanup', async () => {
+  const ts = Date.now();
+  const seekerEmail = `notif.seeker.${ts}@jobznext.test`;
+  const employerEmail = `notif.emp.${ts}@jobznext.test`;
+  cleanupIds.userEmails.push(seekerEmail, employerEmail);
+
+  const seekerReg = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Notif Seeker',
+      email: seekerEmail,
+      password: 'Password@123',
+      role: 'jobseeker',
+    },
+  });
+  assert.equal(seekerReg.status, 201);
+  const seekerData = seekerReg.data as { user: { id: string }; token: string };
+  cleanupIds.userIds.push(seekerData.user.id);
+
+  const empReg = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Notif Employer',
+      email: employerEmail,
+      password: 'Password@123',
+      role: 'employer',
+    },
+  });
+  assert.equal(empReg.status, 201);
+  const empData = empReg.data as { user: { id: string; companyId: string }; token: string };
+  cleanupIds.userIds.push(empData.user.id);
+  if (empData.user.companyId) cleanupIds.companyIds.push(empData.user.companyId);
+
+  const [seekerNotifsAfterReg, empNotifsAfterReg] = await Promise.all([
+    api('/api/v1/messaging/notifications', { token: seekerData.token }),
+    api('/api/v1/messaging/notifications', { token: empData.token }),
+  ]);
+  assert.equal(seekerNotifsAfterReg.status, 200);
+  assert.equal(empNotifsAfterReg.status, 200);
+  assert.ok(
+    (seekerNotifsAfterReg.data as { eventKey?: string }[]).some(
+      (n) => n.eventKey === 'auth.welcome_seeker'
+    )
+  );
+  assert.ok(
+    (empNotifsAfterReg.data as { eventKey?: string }[]).some(
+      (n) => n.eventKey === 'auth.welcome_employer'
+    )
+  );
+
+  const adminLogin8 = await api('/api/v1/auth/demo-login', {
+    method: 'POST',
+    body: { role: 'admin', adminSubRole: 'super_admin' },
+  });
+  const adminToken8 = (adminLogin8.data as { token: string }).token;
+  await api(`/api/v1/companies/${empData.user.companyId}/verify`, {
+    method: 'POST',
+    token: adminToken8,
+    body: { status: 'approved', notes: 'Verified for Test 8' },
+  });
+
+  // Employer posts an active job -> receives job.published notification
+  const jobRes = await api('/api/v1/jobs', {
+    method: 'POST',
+    token: empData.token,
+    body: {
+      title: `QA Notification Role ${ts}`,
+      sector: 'it-software',
+      state: 'TS',
+      district: 'Hyderabad',
+      salaryMin: 30000,
+      salaryMax: 50000,
+      description: 'Testing notifications and email dispatch on job apply.',
+      skills: ['TypeScript'],
+      status: 'active',
+    },
+  });
+  assert.equal(jobRes.status, 201);
+  const jobId = (jobRes.data as { id: string }).id;
+  cleanupIds.jobIds.push(jobId);
+
+  // Seeker applies -> BOTH seeker and employer receive notifications & email logs
+  const applyRes = await api('/api/v1/applications/apply', {
+    method: 'POST',
+    token: seekerData.token,
+    body: { jobId, coverNote: 'Excited to apply' },
+  });
+  assert.equal(applyRes.status, 201);
+  const appId = (applyRes.data as { id: string }).id;
+  cleanupIds.appIds.push(appId);
+
+  const [seekerNotifsApply, empNotifsApply] = await Promise.all([
+    api('/api/v1/messaging/notifications', { token: seekerData.token }),
+    api('/api/v1/messaging/notifications', { token: empData.token }),
+  ]);
+  const seekerApplyNotif = (seekerNotifsApply.data as { id: string; eventKey?: string }[]).find(
+    (n) => n.eventKey === 'application.submitted_seeker'
+  );
+  const empApplyNotif = (empNotifsApply.data as { id: string; eventKey?: string }[]).find(
+    (n) => n.eventKey === 'application.new_applicant'
+  );
+  assert.ok(seekerApplyNotif);
+  assert.ok(empApplyNotif);
+
+  // Mark individual notification read & delete
+  const readRes = await api(`/api/v1/messaging/notifications/${seekerApplyNotif.id}/read`, {
+    method: 'POST',
+    token: seekerData.token,
+  });
+  assert.equal(readRes.status, 200);
+
+  // Update notification preferences (disable application emails, keep security)
+  const prefRes = await api('/api/v1/users/me/notification-preferences', {
+    method: 'PATCH',
+    token: seekerData.token,
+    body: {
+      soundEnabled: false,
+      categories: { applications: false },
+    },
+  });
+  assert.equal(prefRes.status, 200);
+  const prefUser = prefRes.data as {
+    notificationPreferences: { soundEnabled: boolean; categories: { applications: boolean } };
+  };
+  assert.equal(prefUser.notificationPreferences.soundEnabled, false);
+  assert.equal(prefUser.notificationPreferences.categories.applications, false);
+
+  // Status update skips disabled category email & logs skipped
+  const statusRes = await api(`/api/v1/applications/${appId}/status`, {
+    method: 'PATCH',
+    token: empData.token,
+    body: { status: 'shortlisted' },
+  });
+  assert.equal(statusRes.status, 200);
+
+  const skippedEmailLog = await EmailLogModel.findOne({
+    userId: seekerData.user.id,
+    eventKey: 'application.status_shortlisted',
+    status: 'skipped',
+  }).lean();
+  assert.ok(skippedEmailLog);
+
+  // Delete notification endpoint
+  const delNotifRes = await api(`/api/v1/messaging/notifications/${seekerApplyNotif.id}`, {
+    method: 'DELETE',
+    token: seekerData.token,
+  });
+  assert.equal(delNotifRes.status, 200);
+});
+
+test('9. Job Seeker Profile Performance: Fresh Account Baseline, Search Appearances, Activity Level, Refresh & Share Interest', async () => {
+  // Freshly registered seeker should start at LOW activity (< 45) & 0% completeness
+  const freshEmail = `perf-fresh-${Date.now()}@jobznext.local`;
+  const freshReg = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      role: 'jobseeker',
+      name: 'Fresh Candidate',
+      email: freshEmail,
+      password: 'Password123!',
+    },
+  });
+  assert.equal(freshReg.status, 201);
+  const freshToken = (freshReg.data as { token: string }).token;
+  const freshUserId = (freshReg.data as { user: { id: string } }).user.id;
+  try {
+    const freshPerfRes = await api('/api/v1/candidate/performance?days=7', { token: freshToken });
+    assert.equal(freshPerfRes.status, 200);
+    const freshPerf = freshPerfRes.data as {
+      activity: { score: number; level: string; breakdown: Record<string, { score: number; max: number }> };
+      completeness: { percent: number };
+    };
+    assert.equal(freshPerf.completeness.percent, 0);
+    assert.equal(freshPerf.activity.level, 'LOW');
+    assert.ok(freshPerf.activity.score < 45, `Expected fresh score < 45, got ${freshPerf.activity.score}`);
+    assert.equal(freshPerf.activity.breakdown.responsiveness.score, 0);
+  } finally {
+    await UserModel.deleteMany({ id: freshUserId });
+  }
+
+  const [seekerLogin, empLogin, adminLogin] = await Promise.all([
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+  ]);
+  const seekerToken = (seekerLogin.data as { token: string }).token;
+  const seekerUser = (seekerLogin.data as { user: { id: string } }).user;
+  const empToken = (empLogin.data as { token: string }).token;
+  const empUser = (empLogin.data as { user: { companyId: string } }).user;
+  const adminToken = (adminLogin.data as { token: string }).token;
+
+  await api(`/api/v1/companies/${empUser.companyId}/verify`, {
+    method: 'POST',
+    token: adminToken,
+    body: { status: 'approved' },
+  });
+
+  // Recruiter runs Resdex search matching seeded seeker -> logs search_appearance
+  const searchRes = await api('/api/v1/recruiter/candidates/search', {
+    method: 'POST',
+    token: empToken,
+    body: { keywords: 'React OR Telugu', limit: 10 },
+  });
+  assert.equal(searchRes.status, 200);
+
+  // Recruiter views candidate profile -> logs profile_view
+  const viewRes = await api(`/api/v1/recruiter/candidates/${seekerUser.id}`, {
+    token: empToken,
+  });
+  assert.equal(viewRes.status, 200);
+
+  // Seeker checks performance for 7, 30, and 90 days
+  const perfRes = await api('/api/v1/candidate/performance?days=7', {
+    token: seekerToken,
+  });
+  assert.equal(perfRes.status, 200);
+  const perf = perfRes.data as {
+    summary90d: { searchAppearances: number; recruiterActions: number };
+    window: { days: number; series: unknown[] };
+    activity: { score: number; level: string; tips: unknown[] };
+    earlyAccessRoles: { id: string }[];
+  };
+  assert.ok(perf.summary90d.searchAppearances >= 1);
+  assert.ok(perf.summary90d.recruiterActions >= 1);
+  assert.equal(perf.window.days, 7);
+  assert.ok(perf.window.series.length > 0);
+  assert.ok(['LOW', 'MEDIUM', 'HIGH'].includes(perf.activity.level));
+  assert.ok(Array.isArray(perf.activity.tips) && perf.activity.tips.length >= 3);
+
+  // Refresh profile freshness
+  const refreshRes = await api('/api/v1/candidate/performance/refresh-profile', {
+    method: 'POST',
+    token: seekerToken,
+  });
+  assert.equal(refreshRes.status, 200);
+  assert.equal((refreshRes.data as { ok: boolean }).ok, true);
+
+  // Share interest on an early-access role (if any active jobs exist)
+  if (perf.earlyAccessRoles.length > 0) {
+    const targetJobId = perf.earlyAccessRoles[0].id;
+    const share1 = await api('/api/v1/candidate/performance/share-interest', {
+      method: 'POST',
+      token: seekerToken,
+      body: { jobId: targetJobId },
+    });
+    assert.equal(share1.status, 200);
+    assert.equal((share1.data as { alreadyInterested: boolean }).alreadyInterested, true);
+    await CandidateViewLogModel.deleteMany({
+      candidateId: seekerUser.id,
+      action: 'interest_shared',
+      jobId: targetJobId,
+    });
+  }
+});
+
+test('10. Free-for-All Mode: paidPlans=false in public-config & bypasses 0-credit job/resume gates', async () => {
+  const pubRes = await api('/api/v1/audit/public-config');
+  assert.equal(pubRes.status, 200);
+  const pubFlags = (pubRes.data as { featureFlags?: { paidPlans?: boolean } }).featureFlags;
+  assert.equal(pubFlags?.paidPlans, false);
+
+  const [empLogin, seekerLogin, adminLogin] = await Promise.all([
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+  ]);
+  const empToken = (empLogin.data as { token: string }).token;
+  const empCompanyId = (empLogin.data as { user: { companyId: string } }).user.companyId;
+  const seekerId = (seekerLogin.data as { user: { id: string } }).user.id;
+  const adminToken = (adminLogin.data as { token: string }).token;
+
+  await api(`/api/v1/companies/${empCompanyId}/verify`, {
+    method: 'POST',
+    token: adminToken,
+    body: { status: 'approved' },
+  });
+
+  // Set company jobCreditsRemaining to 0 and verify posting featured job & Resdex resume download succeed
+  const compBefore = await CompanyModel.findOne({ id: empCompanyId }).lean();
+  const prevCredits = Number((compBefore as Record<string, unknown> | null)?.jobCreditsRemaining ?? 2);
+  let createdJobId = '';
+  try {
+    await CompanyModel.updateOne({ id: empCompanyId }, { $set: { jobCreditsRemaining: 0 } });
+
+    const jobRes = await api('/api/v1/jobs', {
+      method: 'POST',
+      token: empToken,
+      body: {
+        companyId: empCompanyId,
+        companyName: 'Free Access Co',
+        title: `Free Access Engineer ${Date.now()}`,
+        sector: 'it-software',
+        district: 'Hyderabad',
+        state: 'TS',
+        workMode: 'onsite',
+        jobType: 'full-time',
+        qualification: 'Degree',
+        salaryMin: 25000,
+        salaryMax: 45000,
+        experienceMin: 0,
+        experienceMax: 3,
+        vacancies: 2,
+        description: 'Testing Free-for-All unlimited job posting without credits.',
+        skills: ['TypeScript', 'Node.js'],
+        tier: 'featured',
+      },
+    });
+    assert.equal(jobRes.status, 201);
+    createdJobId = (jobRes.data as { id: string }).id;
+
+    // Resdex resume download succeeds with 0 credits when paidPlans is false
+    const seekerDoc = await UserModel.findOne({ id: seekerId }).lean();
+    const resumes = ((seekerDoc as Record<string, unknown> | null)?.resumes as { id: string }[]) || [];
+    if (resumes.length > 0) {
+      const dlRes = await api(`/api/v1/resumes/${resumes[0].id}`, { token: empToken });
+      assert.equal(dlRes.status, 200);
+    }
+  } finally {
+    if (createdJobId) await JobModel.deleteMany({ id: createdJobId });
+    await CompanyModel.updateOne({ id: empCompanyId }, { $set: { jobCreditsRemaining: prevCredits } });
+  }
+});
+
+test('11. Per-Job Candidate Pipeline: Views, Bookmarks, Enriched Details, Rating/Notes & Bulk Status', async () => {
+  const [seekerLogin, empLogin, adminLogin] = await Promise.all([
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'jobseeker' } }),
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'employer' } }),
+    api('/api/v1/auth/demo-login', { method: 'POST', body: { role: 'admin', adminSubRole: 'super_admin' } }),
+  ]);
+  const seekerToken = (seekerLogin.data as { token: string }).token;
+  const empToken = (empLogin.data as { token: string }).token;
+  const empCompanyId = (empLogin.data as { user: { companyId: string } }).user.companyId;
+  const adminToken = (adminLogin.data as { token: string }).token;
+
+  await api(`/api/v1/companies/${empCompanyId}/verify`, {
+    method: 'POST',
+    token: adminToken,
+    body: { status: 'approved' },
+  });
+
+  // Create a fresh job, record a job view + bookmark, then apply
+  const jobRes = await api('/api/v1/jobs', {
+    method: 'POST',
+    token: empToken,
+    body: {
+      companyId: empCompanyId,
+      companyName: 'Pipeline Corp',
+      title: `Pipeline Engineer ${Date.now()}`,
+      sector: 'it-software',
+      district: 'Hyderabad',
+      state: 'TS',
+      workMode: 'onsite',
+      jobType: 'full-time',
+      qualification: 'Degree',
+      salaryMin: 30000,
+      salaryMax: 55000,
+      experienceMin: 0,
+      experienceMax: 3,
+      vacancies: 3,
+      description: 'Testing per-job pipeline metrics & candidate details.',
+      skills: ['React', 'TypeScript'],
+      tier: 'free',
+    },
+  });
+  assert.equal(jobRes.status, 201);
+  const jobId = (jobRes.data as { id: string }).id;
+  let appId = '';
+
+  try {
+    // View job (increments viewsCount) + toggle save
+    const viewJobRes = await api(`/api/v1/jobs/${jobId}`);
+    assert.equal(viewJobRes.status, 200);
+    const saveRes = await api(`/api/v1/applications/saved/${jobId}/toggle`, {
+      method: 'POST',
+      token: seekerToken,
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal((saveRes.data as { saved: boolean }).saved, true);
+
+    // Apply to job
+    const applyRes = await api('/api/v1/applications/apply', {
+      method: 'POST',
+      token: seekerToken,
+      body: { jobId, coverNote: 'Excited to join!' },
+    });
+    assert.equal(applyRes.status, 201);
+    appId = (applyRes.data as { id: string }).id;
+
+    // Fetch per-job pipeline
+    const pipeRes = await api(`/api/v1/applications/employer/pipeline?companyId=${empCompanyId}&jobId=${jobId}`, {
+      token: empToken,
+    });
+    assert.equal(pipeRes.status, 200);
+    const pipe = pipeRes.data as {
+      companyVerified: boolean;
+      jobsSummary: { id: string; views: number; savedCount: number; appliesCount: number; conversionRate: number }[];
+      applications: { id: string; candidate: { name: string; skills: string[] } | null; recruiterRating?: number }[];
+    };
+    assert.equal(pipe.companyVerified, true);
+    const jobSum = pipe.jobsSummary.find((j) => j.id === jobId);
+    assert.ok(jobSum);
+    assert.ok(jobSum.views >= 1);
+    assert.ok(jobSum.savedCount >= 1);
+    assert.equal(jobSum.appliesCount, 1);
+    assert.ok(jobSum.conversionRate > 0);
+    assert.equal(pipe.applications.length, 1);
+    assert.ok(pipe.applications[0].candidate?.name);
+
+    // Rate + add recruiter note without changing status
+    const rateRes = await api(`/api/v1/applications/${appId}/status`, {
+      method: 'PATCH',
+      token: empToken,
+      body: { recruiterRating: 5, employerNotes: 'Strong React fit' },
+    });
+    assert.equal(rateRes.status, 200);
+    assert.equal((rateRes.data as { recruiterRating: number }).recruiterRating, 5);
+
+    // Bulk status move
+    const bulkRes = await api('/api/v1/applications/bulk-status', {
+      method: 'PATCH',
+      token: empToken,
+      body: { applicationIds: [appId], status: 'shortlisted' },
+    });
+    assert.equal(bulkRes.status, 200);
+    assert.equal((bulkRes.data as { updatedCount: number }).updatedCount, 1);
+  } finally {
+    if (appId) await ApplicationModel.deleteMany({ id: appId });
+    await api(`/api/v1/applications/saved/${jobId}/toggle`, { method: 'POST', token: seekerToken }).catch(() => {});
+    await JobModel.deleteMany({ id: jobId });
+  }
 });

@@ -3,7 +3,7 @@ import { Lock, ShieldCheck } from 'lucide-react';
 import type { CandidatePrivacySettings, User } from '../../../types';
 import { candidateService } from '../../../services/api';
 import { useApp } from '../../../store/AppContext';
-import { AlertBox, Button, Card, Select } from '../../../components/ui';
+import { AlertBox, Badge, Button, Card, Select } from '../../../components/ui';
 
 export function VisibilityPrivacySection({
   user,
@@ -18,13 +18,15 @@ export function VisibilityPrivacySection({
   const [profileVisibility, setProfileVisibility] = useState<
     NonNullable<CandidatePrivacySettings['profileVisibility']>
   >(ps.profileVisibility || user.profile?.privacyMode || 'all');
-  const [showPhone, setShowPhone] = useState(ps.showPhone ?? false);
+  const [showPhone, setShowPhone] = useState(ps.showPhone ?? true);
   const [showEmail, setShowEmail] = useState(ps.showEmail ?? true);
   const [showResume, setShowResume] = useState(ps.showResume ?? true);
   const [allowDocumentSharing, setAllowDocumentSharing] = useState(
-    ps.allowDocumentSharing ?? false
+    ps.allowDocumentSharing ?? true
   );
   const [saving, setSaving] = useState(false);
+
+  const contactSharingEnabled = profileVisibility !== 'hidden' && (showPhone || showEmail);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,14 +54,19 @@ export function VisibilityPrivacySection({
 
   return (
     <Card className="p-5 sm:p-6 space-y-4">
-      <div className="flex items-center gap-2 border-b border-[var(--border)] pb-3">
-        <ShieldCheck className="h-5 w-5 text-[var(--primary)]" />
-        <div>
-          <h3 className="text-base font-bold text-[var(--text)]">Profile Visibility & Privacy</h3>
-          <p className="text-xs text-[var(--muted)]">
-            DPDP-aligned controls over who can discover your profile, contact info, and documents.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5 text-[var(--primary)]" />
+          <div>
+            <h3 className="text-base font-bold text-[var(--text)]">Profile Visibility & Privacy</h3>
+            <p className="text-xs text-[var(--muted)]">
+              DPDP-aligned controls over who can discover your profile, contact info, and documents.
+            </p>
+          </div>
         </div>
+        <Badge tone={contactSharingEnabled ? 'success' : 'warning'}>
+          {contactSharingEnabled ? 'Contact Sharing: Allowed' : 'Contact Sharing: Restricted'}
+        </Badge>
       </div>
 
       <AlertBox tone="info">

@@ -44,6 +44,7 @@ import { GovtNotificationModel, JobModel, WalkInEventModel } from '../modules/jo
 import { MasterItemModel } from '../modules/masters/master.model';
 import { MessageThreadModel, NotificationModel } from '../modules/messaging/messaging.model';
 import { ContestSessionModel, QuizTopicModel } from '../modules/prepare/prepare.model';
+import { CandidateViewLogModel } from '../modules/recruiter/recruiter.model';
 import { BlacklistModel, SupportTicketModel } from '../modules/support/support.model';
 import { UserModel } from '../modules/users/user.model';
 
@@ -135,7 +136,10 @@ export async function seedIfEmpty(syncCredentials = false) {
     return { ...u, passwordHash: seekerHash };
   });
 
-  const companies = generateCompanies();
+  const companies = generateCompanies().map((c) => ({
+    ...c,
+    onboardingSubmitted: true,
+  }));
   const jobs = generateJobs(companies);
   const walkIns = generateWalkIns(companies);
   const govtNotifications = generateGovtNotifications();
@@ -230,6 +234,56 @@ export async function seedIfEmpty(syncCredentials = false) {
     }
   };
 
+  const now = Date.now();
+  const seedViewLogs = [
+    {
+      id: 'seed-sa-1',
+      companyId: 'comp-1',
+      companyName: 'Deccan TechLabs Pvt Ltd',
+      sector: 'it-software',
+      recruiterUserId: 'user-employer-1',
+      candidateId: 'user-seeker-1',
+      action: 'search_appearance',
+      keywords: 'React, TypeScript',
+      dedupeKey: `sa_seed_1_${new Date(now - 1 * 86400000).toISOString().slice(0, 10)}`,
+      viewedAt: new Date(now - 1 * 86400000).toISOString(),
+    },
+    {
+      id: 'seed-sa-2',
+      companyId: 'comp-2',
+      companyName: 'Amaravati Infra & Tech',
+      sector: 'engineering',
+      recruiterUserId: 'user-employer-1',
+      candidateId: 'user-seeker-1',
+      action: 'search_appearance',
+      keywords: 'JavaScript, Hyderabad',
+      dedupeKey: `sa_seed_2_${new Date(now - 3 * 86400000).toISOString().slice(0, 10)}`,
+      viewedAt: new Date(now - 3 * 86400000).toISOString(),
+    },
+    {
+      id: 'seed-sa-3',
+      companyId: 'comp-1',
+      companyName: 'Deccan TechLabs Pvt Ltd',
+      sector: 'it-software',
+      recruiterUserId: 'user-employer-1',
+      candidateId: 'user-seeker-1',
+      action: 'search_appearance',
+      keywords: 'Frontend Developer',
+      dedupeKey: `sa_seed_3_${new Date(now - 12 * 86400000).toISOString().slice(0, 10)}`,
+      viewedAt: new Date(now - 12 * 86400000).toISOString(),
+    },
+    {
+      id: 'seed-pv-1',
+      companyId: 'comp-1',
+      companyName: 'Deccan TechLabs Pvt Ltd',
+      sector: 'it-software',
+      recruiterUserId: 'user-employer-1',
+      candidateId: 'user-seeker-1',
+      action: 'profile_view',
+      viewedAt: new Date(now - 2 * 86400000).toISOString(),
+    },
+  ];
+
   seedTasks.push(
     seedIf(UserModel, usersToInsert),
     seedIf(CompanyModel, companies),
@@ -255,7 +309,8 @@ export async function seedIfEmpty(syncCredentials = false) {
     seedIf(CrmLeadModel, SEED_CRM_LEADS),
     seedIf(BlacklistModel, SEED_BLACKLIST),
     seedIf(AuditLogModel, SEED_AUDIT_LOGS),
-    seedIf(MasterItemModel, masterDocs)
+    seedIf(MasterItemModel, masterDocs),
+    seedIf(CandidateViewLogModel, seedViewLogs)
   );
 
   await Promise.all(seedTasks);

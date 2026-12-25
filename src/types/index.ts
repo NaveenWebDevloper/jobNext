@@ -372,6 +372,44 @@ export interface SeekerProfile {
   privacySettings?: CandidatePrivacySettings;
 }
 
+export interface NotificationPreferences {
+  inApp: boolean;
+  email: boolean;
+  browserPush: boolean;
+  soundEnabled: boolean;
+  categories: {
+    applications: boolean;
+    interviews: boolean;
+    messages: boolean;
+    jobAlerts: boolean;
+    profileViews: boolean;
+    billing: boolean;
+    security: boolean;
+    system: boolean;
+  };
+}
+
+export interface CompanyVerificationDoc {
+  id: string;
+  documentId?: string;
+  name: string;
+  docType?: string;
+  uploadedAt: string;
+}
+
+export interface CompanyStatusSummary {
+  id: string;
+  name: string;
+  verificationStatus: VerificationStatus;
+  verificationNotes?: string;
+  onboardingSubmitted: boolean;
+  onboardingSubmittedAt?: string;
+  gstin?: string;
+  cin?: string;
+  pan?: string;
+  verificationDocs?: CompanyVerificationDoc[];
+}
+
 export interface User {
   id: string;
   name: string;
@@ -381,6 +419,7 @@ export interface User {
   adminSubRole?: AdminSubRole;
   employerTeamRole?: EmployerTeamRole;
   companyId?: string;
+  companyStatus?: CompanyStatusSummary | null;
   isAgency?: boolean;
   avatarInitials: string;
   avatarColor: string;
@@ -391,6 +430,7 @@ export interface User {
   blockedReason?: string;
   createdAt: string;
   consent: ConsentRecord;
+  notificationPreferences?: NotificationPreferences;
   sessions: SessionInfo[];
   profile?: SeekerProfile;
   resumes?: ResumeFile[];
@@ -420,11 +460,17 @@ export interface Company {
   verified: boolean;
   verificationStatus: VerificationStatus;
   verificationNotes?: string;
+  onboardingSubmitted?: boolean;
+  onboardingSubmittedAt?: string;
+  verificationDocs?: CompanyVerificationDoc[];
   trustScore: number;
   womenSafeWorkplace: boolean;
   gstNumber?: string;
+  gstin?: string;
   cinNumber?: string;
+  cin?: string;
   panNumber?: string;
+  pan?: string;
   isAgency?: boolean;
   clientNames?: string[];
   plan: 'free' | 'growth' | 'enterprise';
@@ -519,6 +565,7 @@ export interface Application {
   matchScore: number;
   status: ApplicationStatus;
   employerNotes?: string;
+  recruiterRating?: number;
   employerTags?: string[];
   interviewSlot?: {
     date: string;
@@ -554,9 +601,13 @@ export interface NotificationItem {
   userId: string;
   title: string;
   body: string;
-  type: 'application' | 'alert' | 'interview' | 'system' | 'promo';
+  type: 'application' | 'job' | 'system' | 'message' | 'interview' | 'alert' | 'promo';
+  eventKey?: string;
+  priority?: 'normal' | 'high';
+  soundCue?: 'default' | 'success' | 'alert';
   link?: string;
   read: boolean;
+  readAt?: string;
   createdAt: string;
 }
 
@@ -731,6 +782,7 @@ export interface FeatureFlags {
   referralProgram: boolean;
   maintenanceMode: boolean;
   liteModeDefault: boolean;
+  paidPlans: boolean;
 }
 
 export interface SupportTicket {
@@ -789,4 +841,193 @@ export interface BlacklistEntry {
   value: string;
   reason: string;
   addedAt: string;
+}
+
+export interface PerformanceTip {
+  id: string;
+  status: 'done' | 'action' | 'waiting';
+  title: string;
+  subtitle: string;
+  actionLabel?: string;
+  link?: string;
+  canRefresh?: boolean;
+}
+
+export interface EarlyAccessRoleItem {
+  id: string;
+  title: string;
+  companyId: string;
+  companyName: string;
+  companyVerified: boolean;
+  companyRating: number;
+  companySize: string;
+  companyLogoUrl?: string;
+  companyLogoInitials: string;
+  companyLogoColor: string;
+  sector: string;
+  district: string;
+  state: string;
+  experienceMin: number;
+  experienceMax: number;
+  salaryMin: number;
+  salaryMax: number;
+  salaryPeriod: string;
+  postedAt: string;
+  matchScore: number;
+  alreadyInterested: boolean;
+}
+
+export interface CandidatePerformanceData {
+  summary90d: {
+    searchAppearances: number;
+    recruiterActions: number;
+    breakdown: {
+      profileViews: number;
+      resumeDownloads: number;
+      shortlists: number;
+      recruiterMessages: number;
+      contacts: number;
+    };
+  };
+  window: {
+    days: 7 | 30 | 90;
+    searchAppearances: number;
+    prevSearchAppearances: number;
+    deltaPercent: number;
+    recruiterActions: number;
+    series: {
+      date: string;
+      label: string;
+      searchAppearances: number;
+      recruiterActions: number;
+    }[];
+  };
+  activity: {
+    score: number;
+    level: 'LOW' | 'MEDIUM' | 'HIGH';
+    profileAgeDays: number | null;
+    breakdown?: {
+      profileReadiness: { score: number; max: number };
+      engagement: { score: number; max: number };
+      login: { score: number; max: number };
+      visibility: { score: number; max: number };
+      responsiveness: { score: number; max: number };
+    };
+    tips: PerformanceTip[];
+  };
+  completeness: {
+    percent: number;
+    nextSteps: { id: string; label: string; boost: number }[];
+    checklist: { id: string; label: string; completed: boolean; boost: number }[];
+  };
+  topInsights: {
+    companies: {
+      companyId: string;
+      companyName: string;
+      count: number;
+      logoInitials: string;
+      logoColor: string;
+    }[];
+    keywords: { keyword: string; count: number }[];
+  };
+  recentActivity: {
+    id: string;
+    action: string;
+    companyId: string;
+    companyName: string;
+    companyLogoInitials: string;
+    companyLogoColor: string;
+    keywords?: string;
+    viewedAt: string;
+  }[];
+  earlyAccessRoles: EarlyAccessRoleItem[];
+}
+
+export interface JobPipelineSummary {
+  id: string;
+  title: string;
+  sector: string;
+  district: string;
+  state: string;
+  status: string;
+  postedAt: string;
+  salaryMin: number;
+  salaryMax: number;
+  salaryPeriod: 'monthly' | 'daily' | 'yearly';
+  experienceMin: number;
+  experienceMax: number;
+  openings: number;
+  views: number;
+  savedCount: number;
+  appliesCount: number;
+  conversionRate: number;
+  stages: {
+    applied: number;
+    viewed: number;
+    shortlisted: number;
+    interview: number;
+    selected: number;
+    rejected: number;
+  };
+}
+
+export interface EnrichedPipelineCandidate {
+  id: string;
+  name: string;
+  headline: string;
+  avatarUrl?: string;
+  avatarInitials: string;
+  avatarColor: string;
+  district: string;
+  state: string;
+  qualification: string;
+  experienceYears: number;
+  noticePeriod: string;
+  expectedSalaryMin: number;
+  expectedSalaryMax: number;
+  languages: string[];
+  skills: string[];
+  workExperience: {
+    title?: string;
+    role?: string;
+    company?: string;
+    companyName?: string;
+    duration?: string;
+    startDate?: string;
+    endDate?: string;
+    current?: boolean;
+    description?: string;
+  }[];
+  educationList: {
+    degree?: string;
+    qualification?: string;
+    institution?: string;
+    year?: string;
+    score?: string;
+  }[];
+  resumesCount: number;
+  lastActiveAt?: string;
+  email?: string;
+  phone?: string;
+  contactMaskedReason?: string;
+}
+
+export interface EnrichedPipelineApplication extends Application {
+  matchedSkills: string[];
+  missingSkills: string[];
+  nextInterview?: {
+    id: string;
+    scheduledAt: string;
+    mode: string;
+    locationOrLink?: string;
+    status: string;
+  } | null;
+  candidate: EnrichedPipelineCandidate | null;
+}
+
+export interface EmployerPipelineResponse {
+  companyVerified: boolean;
+  selectedJobId: string | null;
+  jobsSummary: JobPipelineSummary[];
+  applications: EnrichedPipelineApplication[];
 }

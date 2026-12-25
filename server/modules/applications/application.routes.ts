@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { AppError } from '../../core/errors';
 import { requireAuth } from '../../core/middleware/auth';
-import { getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
+import { assertVerifiedCompany, getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
 import { ApplicationModel } from './application.model';
@@ -32,12 +32,36 @@ applicationRouter.get(
 );
 
 applicationRouter.get(
+  '/employer/pipeline',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  asyncHandler(async (req, res) => {
+    let companyId = req.query.companyId as string | undefined;
+    if (req.auth!.role !== 'admin') {
+      await assertVerifiedCompany(req, companyId);
+      const ctx = await getAuthorizedCompanyContext(req, companyId);
+      companyId = ctx.companyId;
+    }
+    if (!companyId) {
+      throw new AppError('Company ID is required', 400, 'COMPANY_REQUIRED');
+    }
+    res.json(
+      await applicationService.getEmployerPipeline(
+        companyId,
+        req.query.jobId as string | undefined
+      )
+    );
+  })
+);
+
+applicationRouter.get(
   '/employer',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     let companyId = req.query.companyId as string | undefined;
     if (req.auth!.role !== 'admin') {
+      await assertVerifiedCompany(req, companyId);
       const ctx = await getAuthorizedCompanyContext(req, companyId);
       companyId = ctx.companyId;
     }
@@ -51,6 +75,32 @@ applicationRouter.get(
 );
 
 applicationRouter.patch(
+  '/bulk-status',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  asyncHandler(async (req, res) => {
+    let companyId: string | undefined;
+    if (req.auth!.role !== 'admin') {
+      await assertVerifiedCompany(req);
+      const ctx = await getAuthorizedCompanyContext(req);
+      companyId = ctx.companyId;
+    }
+    const { applicationIds, status, employerNotes } = req.body || {};
+    const result = await applicationService.bulkUpdateStatus(
+      Array.isArray(applicationIds) ? applicationIds.map(String) : [],
+      String(status || 'shortlisted'),
+      {
+        companyId,
+        employerNotes,
+        actorId: req.auth!.userId,
+        actorName: req.auth!.email,
+      }
+    );
+    res.json(result);
+  })
+);
+
+applicationRouter.patch(
   '/:id/status',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin', 'jobseeker'),
@@ -58,12 +108,18 @@ applicationRouter.patch(
     if (req.auth!.role !== 'admin' && req.auth!.role !== 'jobseeker') {
       const app = await ApplicationModel.findOne({ id: String(req.params.id) }).lean();
       if (!app) throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+      await assertVerifiedCompany(req, String((app as Record<string, unknown>).companyId));
       await getAuthorizedCompanyContext(req, String((app as Record<string, unknown>).companyId));
     }
-    const { status, employerNotes, interviewSchedule } = req.body || {};
+    const { status, employerNotes, interviewSchedule, recruiterRating } = req.body || {};
+    const parsedRating =
+      typeof recruiterRating === 'number' && recruiterRating >= 1 && recruiterRating <= 5
+        ? Math.round(recruiterRating)
+        : undefined;
     const updated = await applicationService.updateStatus(String(req.params.id), status, {
       employerNotes,
       interviewSchedule,
+      recruiterRating: parsedRating,
       actorId: req.auth!.userId,
       actorName: req.auth!.email,
     });

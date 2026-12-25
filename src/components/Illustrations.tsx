@@ -5,7 +5,7 @@ export function HeroFloatingCardsIllustration() {
   return (
     <div className="relative mx-auto mt-6 hidden max-w-3xl items-center justify-center gap-4 lg:flex pointer-events-none select-none" aria-hidden="true">
       <div className="animate-float-slow flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 shadow-sm">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-[var(--primary)] dark:bg-blue-950/60">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]">
           <Briefcase className="h-4 w-4" />
         </div>
         <div className="text-left">
@@ -18,7 +18,7 @@ export function HeroFloatingCardsIllustration() {
         className="animate-float-slow flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 shadow-sm"
         style={{ animationDelay: '0.9s' }}
       >
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
           <Wrench className="h-4 w-4" />
         </div>
         <div className="text-left">
@@ -48,8 +48,8 @@ export function HeroFloatingCardsIllustration() {
 export function AbstractRoleIllustration() {
   return (
     <svg viewBox="0 0 240 160" className="w-44 h-32 shrink-0" fill="none" aria-hidden="true">
-      <circle cx="95" cy="80" r="60" fill="var(--primary)" fillOpacity="0.08" />
-      <circle cx="155" cy="55" r="38" fill="#F59E0B" fillOpacity="0.14" />
+      <circle cx="95" cy="80" r="60" fill="var(--primary)" fillOpacity="0.09" />
+      <circle cx="155" cy="55" r="38" fill="#FF6B00" fillOpacity="0.14" />
       <rect x="42" y="42" width="116" height="76" rx="14" fill="var(--surface)" stroke="var(--border)" strokeWidth="2" />
       <rect x="58" y="60" width="52" height="8" rx="4" fill="var(--primary)" fillOpacity="0.7" />
       <rect x="58" y="76" width="84" height="6" rx="3" fill="var(--border)" />
