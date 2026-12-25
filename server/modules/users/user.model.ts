@@ -90,9 +90,17 @@ const UserSchema = new Schema(
   }
 );
 
-UserSchema.index({ role: 1, blocked: 1, 'profile.privacyMode': 1 });
+UserSchema.index({ role: 1, blocked: 1, 'profile.privacyMode': 1, 'profile.updatedAt': -1 });
+UserSchema.index({ role: 1, adminSubRole: 1, blocked: 1 });
+UserSchema.index({ companyId: 1, role: 1, blocked: 1 });
 UserSchema.index({ 'profile.skills.name': 1 });
 UserSchema.index({ 'profile.currentDistrict': 1, 'profile.experienceYears': 1 });
+UserSchema.index({ followedCompanyIds: 1 }, { sparse: true });
+UserSchema.index({ savedJobIds: 1 }, { sparse: true });
+UserSchema.index({ 'resumes.id': 1 }, { sparse: true });
+UserSchema.index({ 'resumes.documentId': 1 }, { sparse: true });
+UserSchema.index({ 'resumes.data.publicSlug': 1 }, { sparse: true });
+UserSchema.index({ createdAt: -1 });
 
 export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
 

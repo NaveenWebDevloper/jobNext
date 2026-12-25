@@ -19,6 +19,7 @@ export const messagingService = {
       $or: [{ participantIds: userId }, { seekerId: userId }, { employerUserId: userId }],
     })
       .sort({ lastMessageAt: -1 })
+      .limit(100)
       .lean();
 
     const companyIds = Array.from(
@@ -186,32 +187,34 @@ export const messagingService = {
       : String(t.companyName || 'Recruiter');
     const jobLabel = String(t.jobTitle || t.companyName || 'Chat');
 
-    for (const rid of recipientIds) {
-      const linkPath =
-        rid === String(t.seekerId)
-          ? '/dashboard/messages'
-          : `/employer/messages?threadId=${threadId}`;
-      await notificationService.notifyUsers({
-        userIds: [rid],
-        eventKey: 'message.new',
-        category: 'messages',
-        type: 'message',
-        soundCue: 'default',
-        title: `New message: ${jobLabel}`,
-        body: `${senderLabel}: ${trimmed.slice(0, 120)}`,
-        link: linkPath,
-        dedupeKey: `msg_thread_${threadId}_${rid}`,
-        emailDedupeWindowMs: 10 * 60 * 1000,
-        email: (recipient) =>
-          emailTemplates.newMessage(
-            String(recipient.name || 'there'),
-            senderLabel,
-            jobLabel,
-            trimmed.slice(0, 280),
-            linkPath
-          ),
-      });
-    }
+    await Promise.allSettled(
+      recipientIds.map((rid) => {
+        const linkPath =
+          rid === String(t.seekerId)
+            ? '/dashboard/messages'
+            : `/employer/messages?threadId=${threadId}`;
+        return notificationService.notifyUsers({
+          userIds: [rid],
+          eventKey: 'message.new',
+          category: 'messages',
+          type: 'message',
+          soundCue: 'default',
+          title: `New message: ${jobLabel}`,
+          body: `${senderLabel}: ${trimmed.slice(0, 120)}`,
+          link: linkPath,
+          dedupeKey: `msg_thread_${threadId}_${rid}`,
+          emailDedupeWindowMs: 10 * 60 * 1000,
+          email: (recipient) =>
+            emailTemplates.newMessage(
+              String(recipient.name || 'there'),
+              senderLabel,
+              jobLabel,
+              trimmed.slice(0, 280),
+              linkPath
+            ),
+        });
+      })
+    );
 
     return clean(updated as Record<string, unknown>);
   },

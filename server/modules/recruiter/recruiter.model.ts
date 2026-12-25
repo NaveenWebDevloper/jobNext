@@ -75,11 +75,15 @@ const CandidateViewLogSchema = new Schema(
     jobId: { type: String },
     dedupeKey: { type: String, index: true },
     viewedAt: { type: String, default: () => new Date().toISOString(), index: true },
+    expireAt: { type: Date, default: () => new Date(Date.now() + 365 * 86400000) },
   },
   baseSchemaOptions
 );
 
 CandidateViewLogSchema.index({ candidateId: 1, action: 1, viewedAt: -1 });
+CandidateViewLogSchema.index({ companyId: 1, action: 1, viewedAt: -1 });
+CandidateViewLogSchema.index({ companyId: 1, candidateId: 1, action: 1 });
+CandidateViewLogSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export const CandidateViewLogModel =
   mongoose.models.CandidateViewLog ||

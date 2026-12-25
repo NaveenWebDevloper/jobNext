@@ -1,5 +1,6 @@
 import { DISTRICT_COORDS } from '../../../src/data/masters';
 import { detectSpamSignals, haversineKm } from '../../../src/utils/domainLogic';
+import { ttlCache } from '../../core/cache';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { auditService } from '../audit/audit.service';
@@ -120,7 +121,8 @@ export const jobService = {
     }
 
     if (params.q?.trim()) {
-      const regex = { $regex: params.q.trim(), $options: 'i' };
+      const escaped = params.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escaped, $options: 'i' };
       query.$or = [
         { title: regex },
         { companyName: regex },
@@ -140,7 +142,11 @@ export const jobService = {
     const hasGeo = params.lat !== undefined && params.lng !== undefined;
 
     if (hasGeo && (params.sort === 'nearest' || (params.radiusKm && params.radiusKm > 0))) {
-      const allMatched = await JobModel.find(query).sort(sortSpec).limit(300).lean();
+      const allMatched = await JobModel.find(query)
+        .select('-embedding')
+        .sort(sortSpec)
+        .limit(300)
+        .lean();
       const withDist = allMatched
         .map((doc) => {
           const j = clean(doc as Record<string, unknown>) as Record<string, unknown>;
@@ -176,6 +182,7 @@ export const jobService = {
 
     const [items, total] = await Promise.all([
       JobModel.find(query)
+        .select('-embedding')
         .sort(sortSpec)
         .skip((page - 1) * limit)
         .limit(limit)
@@ -204,25 +211,27 @@ export const jobService = {
   },
 
   async getFacets() {
-    const [sectorAgg, districtAgg] = await Promise.all([
-      JobModel.aggregate([
-        { $match: { status: 'active' } },
-        { $group: { _id: '$sector', count: { $sum: 1 } } },
-      ]),
-      JobModel.aggregate([
-        { $match: { status: 'active' } },
-        { $group: { _id: '$district', count: { $sum: 1 } } },
-      ]),
-    ]);
-    const sectorCounts: Record<string, number> = {};
-    sectorAgg.forEach((s) => {
-      if (s._id) sectorCounts[String(s._id)] = Number(s.count);
+    return ttlCache.getOrSet('jobs:facets', 60_000, async () => {
+      const [sectorAgg, districtAgg] = await Promise.all([
+        JobModel.aggregate([
+          { $match: { status: 'active' } },
+          { $group: { _id: '$sector', count: { $sum: 1 } } },
+        ]),
+        JobModel.aggregate([
+          { $match: { status: 'active' } },
+          { $group: { _id: '$district', count: { $sum: 1 } } },
+        ]),
+      ]);
+      const sectorCounts: Record<string, number> = {};
+      sectorAgg.forEach((s) => {
+        if (s._id) sectorCounts[String(s._id)] = Number(s.count);
+      });
+      const districtCounts: Record<string, number> = {};
+      districtAgg.forEach((d) => {
+        if (d._id) districtCounts[String(d._id)] = Number(d.count);
+      });
+      return { sectorCounts, districtCounts };
     });
-    const districtCounts: Record<string, number> = {};
-    districtAgg.forEach((d) => {
-      if (d._id) districtCounts[String(d._id)] = Number(d.count);
-    });
-    return { sectorCounts, districtCounts };
   },
 
   async getById(idOrSlug: string) {
@@ -301,30 +310,41 @@ export const jobService = {
             ? 8
             : 3;
       const jobLimit = Number(subObj?.jobLimit ?? fallbackLimit);
-      if (activeCount >= jobLimit) {
+      if (subObj) {
+        const isFeatured = data.tier === 'featured';
+        const claimed = await EmployerSubscriptionModel.findOneAndUpdate(
+          {
+            id: String(subObj.id),
+            jobsUsed: { $lt: jobLimit },
+            ...(isFeatured ? { featuredRemaining: { $gt: 0 } } : {}),
+          },
+          {
+            $inc: {
+              jobsUsed: 1,
+              ...(isFeatured ? { featuredRemaining: -1 } : {}),
+            },
+          },
+          { new: true }
+        ).lean();
+        if (!claimed) {
+          if (isFeatured && Number(subObj.featuredRemaining ?? 0) <= 0) {
+            throw new AppError(
+              'No featured job boosts remaining on your current plan.',
+              402,
+              'FEATURED_LIMIT_REACHED'
+            );
+          }
+          throw new AppError(
+            `Active job limit (${jobLimit}) reached for your current plan. Upgrade your plan or pause/close an existing job.`,
+            402,
+            'JOB_LIMIT_REACHED'
+          );
+        }
+      } else if (activeCount >= jobLimit) {
         throw new AppError(
           `Active job limit (${jobLimit}) reached for your current plan. Upgrade your plan or pause/close an existing job.`,
           402,
           'JOB_LIMIT_REACHED'
-        );
-      }
-      if (data.tier === 'featured' && subObj) {
-        const featuredRemaining = Number(subObj.featuredRemaining ?? 0);
-        if (featuredRemaining <= 0) {
-          throw new AppError(
-            'No featured job boosts remaining on your current plan.',
-            402,
-            'FEATURED_LIMIT_REACHED'
-          );
-        }
-        await EmployerSubscriptionModel.updateOne(
-          { id: String(subObj.id) },
-          { $inc: { featuredRemaining: -1, jobsUsed: 1 } }
-        );
-      } else if (subObj) {
-        await EmployerSubscriptionModel.updateOne(
-          { id: String(subObj.id) },
-          { $inc: { jobsUsed: 1 } }
         );
       }
     }
@@ -384,6 +404,7 @@ export const jobService = {
     });
 
     const createdObj = created.toJSON() as Record<string, unknown>;
+    ttlCache.invalidate('jobs:');
     const employerRecipientIds = await notificationService.getCompanyRecipientIds(
       data.companyId ? String(data.companyId) : undefined,
       actor.id
@@ -466,6 +487,7 @@ export const jobService = {
       { new: true }
     ).lean();
     if (!updated) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    ttlCache.invalidate('jobs:');
 
     const beforeStatus = String((before as Record<string, unknown>).status || '');
     const updatedObj = updated as Record<string, unknown>;
@@ -526,6 +548,7 @@ export const jobService = {
   async deleteJob(id: string, actor: { id: string; email: string; role: string }) {
     const deleted = await JobModel.findOneAndDelete({ id }).lean();
     if (!deleted) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    ttlCache.invalidate('jobs:');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -539,53 +562,56 @@ export const jobService = {
   },
 
   async listWalkIns() {
-    const nowIso = new Date().toISOString();
-    const [events, walkInJobs] = await Promise.all([
-      WalkInEventModel.find({ active: true }).lean(),
-      JobModel.find({
-        status: 'active',
-        isWalkIn: true,
-        $or: [
-          { expiresAt: { $exists: false } },
-          { expiresAt: '' },
-          { expiresAt: null },
-          { expiresAt: { $gt: nowIso } },
-        ],
-      })
-        .sort({ postedAt: -1 })
-        .limit(30)
-        .lean(),
-    ]);
+    return ttlCache.getOrSet('jobs:walkins', 30_000, async () => {
+      const nowIso = new Date().toISOString();
+      const [events, walkInJobs] = await Promise.all([
+        WalkInEventModel.find({ active: true }).limit(100).lean(),
+        JobModel.find({
+          status: 'active',
+          isWalkIn: true,
+          $or: [
+            { expiresAt: { $exists: false } },
+            { expiresAt: '' },
+            { expiresAt: null },
+            { expiresAt: { $gt: nowIso } },
+          ],
+        })
+          .select('-embedding')
+          .sort({ postedAt: -1 })
+          .limit(30)
+          .lean(),
+      ]);
 
-    const normalizedEvents = events.map((w) => clean(w as Record<string, unknown>));
-    const existingIds = new Set(normalizedEvents.map((e) => String(e.id)));
+      const normalizedEvents = events.map((w) => clean(w as Record<string, unknown>));
+      const existingIds = new Set(normalizedEvents.map((e) => String(e.id)));
 
-    const mappedJobs = walkInJobs
-      .filter((j) => !existingIds.has(String((j as Record<string, unknown>).id)))
-      .map((doc) => {
-        const j = clean(doc as Record<string, unknown>);
-        return {
-          id: String(j.id),
-          title: String(j.title),
-          titleTe: String(j.titleTe || j.title),
-          companyId: String(j.companyId || ''),
-          companyName: String(j.companyName || 'Employer'),
-          verified: Boolean(j.companyVerified),
-          type: 'walk-in',
-          district: String(j.district || 'Hyderabad'),
-          state: String(j.state || 'TS'),
-          venue: `${j.mandal ? `${j.mandal}, ` : ''}${j.district || 'Hyderabad'}`,
-          date: String(j.postedAt || nowIso).slice(0, 10),
-          time: '10:00 AM – 04:00 PM',
-          roles: Array.isArray(j.skills) ? j.skills.slice(0, 3).map(String) : [String(j.title)],
-          qualification: String(j.qualification || 'Any'),
-          salaryRange: `₹${Number(j.salaryMin || 0).toLocaleString('en-IN')} – ₹${Number(j.salaryMax || 0).toLocaleString('en-IN')}/mo`,
-          jobId: String(j.id),
-          active: true,
-        };
-      });
+      const mappedJobs = walkInJobs
+        .filter((j) => !existingIds.has(String((j as Record<string, unknown>).id)))
+        .map((doc) => {
+          const j = clean(doc as Record<string, unknown>);
+          return {
+            id: String(j.id),
+            title: String(j.title),
+            titleTe: String(j.titleTe || j.title),
+            companyId: String(j.companyId || ''),
+            companyName: String(j.companyName || 'Employer'),
+            verified: Boolean(j.companyVerified),
+            type: 'walk-in',
+            district: String(j.district || 'Hyderabad'),
+            state: String(j.state || 'TS'),
+            venue: `${j.mandal ? `${j.mandal}, ` : ''}${j.district || 'Hyderabad'}`,
+            date: String(j.postedAt || nowIso).slice(0, 10),
+            time: '10:00 AM – 04:00 PM',
+            roles: Array.isArray(j.skills) ? j.skills.slice(0, 3).map(String) : [String(j.title)],
+            qualification: String(j.qualification || 'Any'),
+            salaryRange: `₹${Number(j.salaryMin || 0).toLocaleString('en-IN')} – ₹${Number(j.salaryMax || 0).toLocaleString('en-IN')}/mo`,
+            jobId: String(j.id),
+            active: true,
+          };
+        });
 
-    return [...normalizedEvents, ...mappedJobs];
+      return [...normalizedEvents, ...mappedJobs];
+    });
   },
 
   async upsertWalkIn(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {
@@ -595,6 +621,7 @@ export const jobService = {
       { $set: { ...data, id } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('jobs:walkins');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -609,12 +636,15 @@ export const jobService = {
 
   async deleteWalkIn(id: string) {
     await WalkInEventModel.findOneAndDelete({ id });
+    ttlCache.invalidate('jobs:walkins');
     return { ok: true };
   },
 
   async listGovtNotifications() {
-    const items = await GovtNotificationModel.find({ active: true }).lean();
-    return items.map((g) => clean(g as Record<string, unknown>));
+    return ttlCache.getOrSet('jobs:govt', 120_000, async () => {
+      const items = await GovtNotificationModel.find({ active: true }).limit(100).lean();
+      return items.map((g) => clean(g as Record<string, unknown>));
+    });
   },
 
   async upsertGovtNotification(
@@ -627,6 +657,7 @@ export const jobService = {
       { $set: { ...data, id } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('jobs:govt');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -641,6 +672,7 @@ export const jobService = {
 
   async deleteGovtNotification(id: string) {
     await GovtNotificationModel.findOneAndDelete({ id });
+    ttlCache.invalidate('jobs:govt');
     return { ok: true };
   },
 };

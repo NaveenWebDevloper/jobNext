@@ -36,6 +36,11 @@ const ApplicationSchema = new Schema(
 );
 
 ApplicationSchema.index({ jobId: 1, seekerId: 1 }, { unique: true });
+ApplicationSchema.index({ seekerId: 1, appliedAt: -1 });
+ApplicationSchema.index({ companyId: 1, appliedAt: -1 });
+ApplicationSchema.index({ companyId: 1, status: 1, appliedAt: -1 });
+ApplicationSchema.index({ jobId: 1, status: 1, appliedAt: -1 });
+ApplicationSchema.index({ appliedAt: -1 });
 
 export const ApplicationModel =
   mongoose.models.Application || mongoose.model('Application', ApplicationSchema);
@@ -55,6 +60,9 @@ const JobAlertSchema = new Schema(
   },
   baseSchemaOptions
 );
+
+JobAlertSchema.index({ userId: 1, createdAt: -1 });
+JobAlertSchema.index({ active: 1, frequency: 1 });
 
 export const JobAlertModel =
   mongoose.models.JobAlert || mongoose.model('JobAlert', JobAlertSchema);

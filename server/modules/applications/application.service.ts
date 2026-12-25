@@ -171,7 +171,7 @@ export const applicationService = {
   },
 
   async listBySeeker(seekerId: string) {
-    const items = await ApplicationModel.find({ seekerId }).sort({ appliedAt: -1 }).lean();
+    const items = await ApplicationModel.find({ seekerId }).sort({ appliedAt: -1 }).limit(200).lean();
     return items.map((a) => clean(a as Record<string, unknown>));
   },
 
@@ -179,16 +179,29 @@ export const applicationService = {
     const query: Record<string, unknown> = {};
     if (companyId) query.companyId = companyId;
     if (jobId) query.jobId = jobId;
-    const items = await ApplicationModel.find(query).sort({ appliedAt: -1 }).lean();
+    const items = await ApplicationModel.find(query).sort({ appliedAt: -1 }).limit(200).lean();
     return items.map((a) => clean(a as Record<string, unknown>));
   },
 
   async getEmployerPipeline(companyId: string, jobId?: string) {
     const [companyDoc, jobDocs, appDocs, interviewDocs] = await Promise.all([
-      CompanyModel.findOne({ id: companyId }).lean(),
-      JobModel.find({ companyId }).sort({ postedAt: -1 }).lean(),
-      ApplicationModel.find({ companyId }).sort({ appliedAt: -1 }).lean(),
-      InterviewModel.find({ companyId }).sort({ scheduledAt: -1 }).lean(),
+      CompanyModel.findOne({ id: companyId }).select('id verificationStatus').lean(),
+      JobModel.find({ companyId })
+        .select(
+          'id title sector district state status postedAt salaryMin salaryMax salaryPeriod experienceMin experienceMax openings viewsCount views savedCount skills'
+        )
+        .sort({ postedAt: -1 })
+        .limit(100)
+        .lean(),
+      ApplicationModel.find({ companyId })
+        .sort({ appliedAt: -1 })
+        .limit(500)
+        .lean(),
+      InterviewModel.find({ companyId })
+        .select('id applicationId jobId mode scheduledAt status outcome locationOrLink')
+        .sort({ scheduledAt: -1 })
+        .limit(300)
+        .lean(),
     ]);
 
     const companyVerified =
@@ -197,35 +210,31 @@ export const applicationService = {
     const appsList = appDocs as Record<string, unknown>[];
     const interviewsList = interviewDocs as Record<string, unknown>[];
 
-    const jobIds = jobsList.map((j) => String(j.id));
+    const jobsMissingSavedCount = jobsList
+      .filter((j) => typeof j.savedCount !== 'number')
+      .map((j) => String(j.id));
     const seekerIds = Array.from(new Set(appsList.map((a) => String(a.seekerId)).filter(Boolean)));
 
-    const [seekerDocs, saverDocs] = await Promise.all([
+    const [seekerDocs, legacySaverDocs] = await Promise.all([
       seekerIds.length > 0
         ? UserModel.find({ id: { $in: seekerIds } })
             .select(
-              'id name email phone avatarUrl avatarInitials avatarColor lastLoginAt profile seekerProfile resumes'
+              'id name email phone avatarUrl avatarInitials avatarColor lastLoginAt profile seekerProfile resumes.id'
             )
             .lean()
         : [],
-      jobIds.length > 0
-        ? UserModel.find({
-            $or: [{ savedJobIds: { $in: jobIds } }, { 'seekerProfile.savedJobIds': { $in: jobIds } }],
-          })
-            .select('savedJobIds seekerProfile.savedJobIds')
+      jobsMissingSavedCount.length > 0
+        ? UserModel.find({ savedJobIds: { $in: jobsMissingSavedCount } })
+            .select('savedJobIds')
             .lean()
         : [],
     ]);
 
-    const savedCounts = new Map<string, number>();
-    for (const u of saverDocs as Record<string, unknown>[]) {
+    const legacySavedCounts = new Map<string, number>();
+    for (const u of legacySaverDocs as Record<string, unknown>[]) {
       const topSaved = Array.isArray(u.savedJobIds) ? (u.savedJobIds as string[]) : [];
-      const legacySaved = Array.isArray((u.seekerProfile as Record<string, unknown> | undefined)?.savedJobIds)
-        ? (((u.seekerProfile as Record<string, unknown>).savedJobIds) as string[])
-        : [];
-      const uniqueForUser = new Set([...topSaved, ...legacySaved]);
-      for (const jid of uniqueForUser) {
-        savedCounts.set(jid, (savedCounts.get(jid) || 0) + 1);
+      for (const jid of new Set(topSaved)) {
+        legacySavedCounts.set(jid, (legacySavedCounts.get(jid) || 0) + 1);
       }
     }
 
@@ -235,7 +244,10 @@ export const applicationService = {
       jobMap.set(jId, j);
       const jApps = appsList.filter((a) => String(a.jobId) === jId);
       const views = Number(j.viewsCount ?? j.views ?? 0);
-      const savedCount = savedCounts.get(jId) || 0;
+      const savedCount =
+        typeof j.savedCount === 'number'
+          ? Number(j.savedCount)
+          : legacySavedCounts.get(jId) || 0;
       const appliesCount = jApps.length;
       const stages = {
         applied: jApps.filter((a) => a.status === 'applied').length,
@@ -470,7 +482,7 @@ export const applicationService = {
       throw new AppError('No application IDs provided', 400, 'EMPTY_SELECTION');
     }
     const apps = await ApplicationModel.find({ id: { $in: uniqueIds } })
-      .select('id companyId')
+      .select('id companyId seekerId seekerName jobTitle companyName status')
       .lean();
     if (extras.companyId) {
       const unauthorized = apps.some(
@@ -480,20 +492,95 @@ export const applicationService = {
         throw new AppError('Cannot update applications outside your company', 403, 'FORBIDDEN');
       }
     }
-    const updated: Record<string, unknown>[] = [];
-    for (const appDoc of apps) {
-      const res = await this.updateStatus(String((appDoc as Record<string, unknown>).id), status, {
-        employerNotes: extras.employerNotes,
-        actorId: extras.actorId,
-        actorName: extras.actorName,
-      });
-      updated.push(res);
+
+    const appDocs = apps as Record<string, unknown>[];
+    if (appDocs.length === 0) {
+      return { updatedCount: 0, items: [] };
     }
-    return { updatedCount: updated.length, items: updated };
+
+    const now = new Date().toISOString();
+    const changedApps = appDocs.filter((a) => String(a.status) !== status);
+    const unchangedIds = appDocs.filter((a) => String(a.status) === status).map((a) => String(a.id));
+    const changedIds = changedApps.map((a) => String(a.id));
+
+    await Promise.all([
+      changedIds.length > 0
+        ? ApplicationModel.updateMany(
+            { id: { $in: changedIds } },
+            {
+              $set: {
+                status,
+                ...(extras.employerNotes !== undefined ? { employerNotes: extras.employerNotes } : {}),
+                updatedAt: now,
+              },
+              $push: {
+                timeline: {
+                  status,
+                  label: `Status updated to ${status}`,
+                  at: now,
+                  ...(extras.actorId ? { actorId: extras.actorId } : {}),
+                  ...(extras.actorName ? { actorName: extras.actorName } : {}),
+                  ...(extras.employerNotes ? { note: extras.employerNotes } : {}),
+                },
+              },
+            }
+          )
+        : Promise.resolve(),
+      unchangedIds.length > 0 && extras.employerNotes !== undefined
+        ? ApplicationModel.updateMany(
+            { id: { $in: unchangedIds } },
+            { $set: { employerNotes: extras.employerNotes, updatedAt: now } }
+          )
+        : Promise.resolve(),
+    ]);
+
+    if (changedApps.length > 0) {
+      const isPositive = ['shortlisted', 'interview', 'selected'].includes(status);
+      const grouped = new Map<string, { jobTitle: string; companyName: string; seekerIds: string[] }>();
+      for (const a of changedApps) {
+        const jobTitle = String(a.jobTitle || 'Job');
+        const companyName = String(a.companyName || 'Employer');
+        const key = `${jobTitle}::${companyName}`;
+        const bucket = grouped.get(key) || { jobTitle, companyName, seekerIds: [] };
+        bucket.seekerIds.push(String(a.seekerId));
+        grouped.set(key, bucket);
+      }
+      await Promise.allSettled(
+        Array.from(grouped.values()).map((g) =>
+          notificationService.notifyUsers({
+            userIds: g.seekerIds,
+            eventKey: `application.status_${status}`,
+            category: 'applications',
+            type: 'application',
+            priority: isPositive ? 'high' : 'normal',
+            soundCue: isPositive ? 'success' : 'default',
+            title: `Application update: ${g.jobTitle}`,
+            body: `Your application status at ${g.companyName} is now "${status}".`,
+            link: '/dashboard/applications',
+            email: (user) =>
+              emailTemplates.applicationStatusUpdated(
+                String(user.name || 'Candidate'),
+                g.jobTitle,
+                g.companyName,
+                status,
+                extras.employerNotes
+              ),
+          })
+        )
+      );
+    }
+
+    const updatedDocs = await ApplicationModel.find({
+      id: { $in: appDocs.map((a) => String(a.id)) },
+    }).lean();
+    return {
+      updatedCount: updatedDocs.length,
+      items: updatedDocs.map((d) => clean(d as Record<string, unknown>)),
+    };
   },
 
   async toggleSavedJob(userId: string, jobId: string) {
-    const user = await UserModel.findOne({ id: userId }).lean();
+    const user = await UserModel.findOne({ id: userId }).select('savedJobIds seekerProfile.savedJobIds').lean();
     if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
     const u = user as Record<string, unknown>;
     const topSaved = Array.isArray(u.savedJobIds) ? (u.savedJobIds as string[]) : [];
@@ -501,12 +588,17 @@ export const applicationService = {
     const legacySaved = Array.isArray(profile.savedJobIds) ? (profile.savedJobIds as string[]) : [];
     const exists = topSaved.includes(jobId) || legacySaved.includes(jobId);
 
-    await UserModel.updateOne(
-      { id: userId },
+    await Promise.all([
+      UserModel.updateOne(
+        { id: userId },
+        exists
+          ? { $pull: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } }
+          : { $addToSet: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } }
+      ),
       exists
-        ? { $pull: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } }
-        : { $addToSet: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } }
-    );
+        ? JobModel.updateOne({ id: jobId, savedCount: { $gt: 0 } }, { $inc: { savedCount: -1 } })
+        : JobModel.updateOne({ id: jobId }, { $inc: { savedCount: 1 } }),
+    ]);
 
     return { saved: !exists };
   },

@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { requireAuth } from '../../core/middleware/auth';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
+import { JobModel } from '../jobs/job.model';
 import { normalizeNotificationPrefs } from '../notifications/notification.service';
+import { UserModel } from './user.model';
 import { userService } from './user.service';
 
 export const userRouter = Router();
@@ -46,7 +48,24 @@ userRouter.patch(
       allowed.notificationPreferences = normalizeNotificationPrefs(req.body.notificationPreferences);
     }
     if (req.body?.name) allowed.name = req.body.name;
-    if (req.body?.savedJobIds) allowed.savedJobIds = req.body.savedJobIds;
+    let savedJobDelta: { added: string[]; removed: string[] } | null = null;
+    if (Array.isArray(req.body?.savedJobIds)) {
+      const nextSaved: string[] = Array.from(
+        new Set((req.body.savedJobIds as unknown[]).map((v) => String(v)).filter(Boolean))
+      );
+      allowed.savedJobIds = nextSaved;
+      const cur = await UserModel.findOne({ id: req.auth!.userId }).select('savedJobIds').lean();
+      const prevSaved = new Set<string>(
+        Array.isArray((cur as Record<string, unknown> | null)?.savedJobIds)
+          ? ((cur as Record<string, unknown>).savedJobIds as string[]).map(String)
+          : []
+      );
+      const nextSet = new Set(nextSaved);
+      savedJobDelta = {
+        added: nextSaved.filter((id) => !prevSaved.has(id)),
+        removed: Array.from(prevSaved).filter((id) => !nextSet.has(id)),
+      };
+    }
     if (req.body?.resumes) allowed.resumes = req.body.resumes;
     if (req.body?.recentlyViewedJobIds) allowed.recentlyViewedJobIds = req.body.recentlyViewedJobIds;
     if (req.body?.followedCompanyIds) allowed.followedCompanyIds = req.body.followedCompanyIds;
@@ -55,6 +74,19 @@ userRouter.patch(
       email: req.auth!.email,
       role: req.auth!.role,
     });
+    if (savedJobDelta) {
+      await Promise.all([
+        savedJobDelta.added.length > 0
+          ? JobModel.updateMany({ id: { $in: savedJobDelta.added } }, { $inc: { savedCount: 1 } })
+          : Promise.resolve(),
+        savedJobDelta.removed.length > 0
+          ? JobModel.updateMany(
+              { id: { $in: savedJobDelta.removed }, savedCount: { $gt: 0 } },
+              { $inc: { savedCount: -1 } }
+            )
+          : Promise.resolve(),
+      ]);
+    }
     res.json(updated);
   })
 );

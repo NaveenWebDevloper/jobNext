@@ -37,6 +37,9 @@ const TransactionSchema = new Schema(
   baseSchemaOptions
 );
 
+TransactionSchema.index({ companyId: 1, createdAt: -1 });
+TransactionSchema.index({ status: 1, createdAt: -1 });
+
 export const TransactionModel =
   mongoose.models.Transaction || mongoose.model('Transaction', TransactionSchema);
 
@@ -85,6 +88,8 @@ const EmployerSubscriptionSchema = new Schema(
   },
   baseSchemaOptions
 );
+
+EmployerSubscriptionSchema.index({ companyId: 1, status: 1, createdAt: -1 });
 
 export const EmployerSubscriptionModel =
   mongoose.models.EmployerSubscription ||

@@ -9,6 +9,7 @@ export const prepareRouter = Router();
 prepareRouter.get(
   '/quizzes',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
     res.json(await prepareService.listQuizzes());
   })
 );
@@ -39,6 +40,7 @@ prepareRouter.delete(
 prepareRouter.get(
   '/contests',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     res.json(await prepareService.listContests());
   })
 );

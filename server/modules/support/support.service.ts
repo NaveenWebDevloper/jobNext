@@ -16,7 +16,7 @@ export const supportService = {
     if (params?.status && params.status !== 'all') query.status = params.status;
     if (params?.priority && params.priority !== 'all') query.priority = params.priority;
 
-    const items = await SupportTicketModel.find(query).sort({ createdAt: -1 }).lean();
+    const items = await SupportTicketModel.find(query).sort({ createdAt: -1 }).limit(200).lean();
     return items.map((t) => clean(t as Record<string, unknown>));
   },
 

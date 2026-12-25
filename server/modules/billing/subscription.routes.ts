@@ -11,6 +11,9 @@ export const subscriptionRouter = Router();
 subscriptionRouter.get(
   '/plans',
   asyncHandler(async (req, res) => {
+    if (req.query.all !== 'true') {
+      res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
+    }
     res.json(await billingService.listPlans(req.query.all === 'true'));
   })
 );

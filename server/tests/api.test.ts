@@ -1,9 +1,10 @@
+process.env.SMTP_DISABLE_OUTBOUND = 'true';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 import mongoose from 'mongoose';
 import { app } from '../app';
-import { connectDb } from '../core/db';
+import { closeDb, connectDb, getDbPoolDiagnostics } from '../core/db';
 import { seedIfEmpty } from '../core/seed';
 import { openApiSpec } from '../docs/openapi';
 import { ApplicationModel, JobAlertModel } from '../modules/applications/application.model';
@@ -1105,6 +1106,14 @@ test('8. Notifications & Email Hub: Registration, Apply, Status Update, Preferen
   }).lean();
   assert.ok(skippedEmailLog);
 
+  const syntheticEmailLog = await EmailLogModel.findOne({
+    userId: seekerData.user.id,
+    eventKey: 'auth.welcome_seeker',
+    status: 'skipped',
+    reason: 'reserved_test_domain',
+  }).lean();
+  assert.ok(syntheticEmailLog);
+
   // Delete notification endpoint
   const delNotifRes = await api(`/api/v1/messaging/notifications/${seekerApplyNotif.id}`, {
     method: 'DELETE',
@@ -1410,4 +1419,60 @@ test('11. Per-Job Candidate Pipeline: Views, Bookmarks, Enriched Details, Rating
     await api(`/api/v1/applications/saved/${jobId}/toggle`, { method: 'POST', token: seekerToken }).catch(() => {});
     await JobModel.deleteMany({ id: jobId });
   }
+});
+
+test('12. DB Pooling Recovery, Consolidated Bootstrap, Lite Session & TTL/Index Schemas', async () => {
+  // Pool diagnostics & reconnect recovery after disconnect
+  const diag = getDbPoolDiagnostics();
+  assert.equal(diag.readyState, 1);
+  assert.ok(diag.configuredMaxPoolSize >= 1);
+  assert.ok(diag.configuredMaxIdleTimeMS >= 5000);
+
+  await closeDb();
+  assert.equal(mongoose.connection.readyState, 0);
+  await connectDb();
+  assert.equal(mongoose.connection.readyState, 1);
+
+  // Consolidated bootstrap endpoint & Cache-Control headers
+  const [bootstrap, pubCfg, masters] = await Promise.all([
+    api('/api/v1/cms/bootstrap'),
+    api('/api/v1/audit/public-config'),
+    api('/api/v1/masters'),
+  ]);
+  assert.equal(bootstrap.status, 200);
+  assert.ok((bootstrap.headers.get('cache-control') || '').includes('s-maxage=60'));
+  const bData = bootstrap.data as {
+    sections: unknown[];
+    banners: unknown[];
+    blogs: unknown[];
+    featureFlags: Record<string, unknown>;
+    realtimeSocket: boolean;
+  };
+  assert.ok(Array.isArray(bData.sections));
+  assert.ok(Array.isArray(bData.banners));
+  assert.ok(Array.isArray(bData.blogs));
+  assert.equal(typeof bData.realtimeSocket, 'boolean');
+  assert.equal(pubCfg.status, 200);
+  assert.ok((pubCfg.headers.get('cache-control') || '').includes('s-maxage=60'));
+  assert.equal(masters.status, 200);
+  assert.ok((masters.headers.get('cache-control') || '').includes('s-maxage=300'));
+
+  // Lite session check returns core auth identity without heavy arrays
+  const seekerLogin = await testActorLogin('jobseeker');
+  const seekerToken = (seekerLogin.data as { token: string }).token;
+  const liteSess = await api('/api/v1/auth/session?lite=1', { token: seekerToken });
+  assert.equal(liteSess.status, 200);
+  const liteUser = (liteSess.data as { user: Record<string, unknown> }).user;
+  assert.ok(liteUser?.id);
+  assert.equal(liteUser?.resumes, undefined);
+
+  // Verify TTL & key compound indexes exist on schema definitions
+  const notifIndexes = NotificationModel.schema.indexes();
+  assert.ok(notifIndexes.some(([spec, opts]) => spec.expireAt === 1 && opts?.expireAfterSeconds === 0));
+  const emailIndexes = EmailLogModel.schema.indexes();
+  assert.ok(emailIndexes.some(([spec, opts]) => spec.expireAt === 1 && opts?.expireAfterSeconds === 0));
+  const viewLogIndexes = CandidateViewLogModel.schema.indexes();
+  assert.ok(viewLogIndexes.some(([spec]) => spec.companyId === 1 && spec.action === 1 && spec.viewedAt === -1));
+  const appIndexes = ApplicationModel.schema.indexes();
+  assert.ok(appIndexes.some(([spec]) => spec.companyId === 1 && spec.appliedAt === -1));
 });

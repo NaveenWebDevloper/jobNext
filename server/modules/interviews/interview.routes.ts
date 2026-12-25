@@ -35,7 +35,7 @@ interviewRouter.get(
         query.recruiterId = auth.userId;
       }
     }
-    const items = await InterviewModel.find(query).sort({ scheduledAt: 1 }).lean();
+    const items = await InterviewModel.find(query).sort({ scheduledAt: 1 }).limit(200).lean();
     res.json(items.map((i) => clean(i as Record<string, unknown>)));
   })
 );

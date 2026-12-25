@@ -355,8 +355,9 @@ export const recruiterService = {
     }
 
     if (filters.currentLocation?.trim()) {
+      const escapedLoc = filters.currentLocation.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       mongoQuery['profile.currentDistrict'] = {
-        $regex: filters.currentLocation.trim(),
+        $regex: escapedLoc,
         $options: 'i',
       };
     }
@@ -365,12 +366,24 @@ export const recruiterService = {
       mongoQuery['profile.noticePeriod'] = filters.noticePeriod;
     }
 
+    if (filters.workMode && filters.workMode !== 'all') {
+      mongoQuery['profile.jobPreferences.workMode'] = filters.workMode;
+    }
+
+    if (filters.jobSearchStatus && filters.jobSearchStatus !== 'all') {
+      mongoQuery['profile.jobPreferences.jobSearchStatus'] = filters.jobSearchStatus;
+    }
+
     if (filters.updatedWithinDays && filters.updatedWithinDays > 0) {
       const cutoff = new Date(Date.now() - filters.updatedWithinDays * 86400000).toISOString();
       mongoQuery['profile.updatedAt'] = { $gte: cutoff };
     }
 
-    const rawUsers = await UserModel.find(mongoQuery).limit(300).lean();
+    const rawUsers = await UserModel.find(mongoQuery)
+      .select('id name avatarInitials avatarColor avatarUrl createdAt profile resumes.id')
+      .sort({ 'profile.updatedAt': -1 })
+      .limit(200)
+      .lean();
     const boolMatcher = buildBooleanMatcher(filters.keywords || '');
 
     const filtered = rawUsers.filter((doc) => {
@@ -561,7 +574,9 @@ export const recruiterService = {
       blocked: false,
       'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
     })
-      .limit(200)
+      .select('id name avatarInitials avatarColor avatarUrl createdAt profile resumes.id')
+      .sort({ 'profile.updatedAt': -1 })
+      .limit(150)
       .lean();
 
     const ranked = candidates
@@ -594,33 +609,66 @@ export const recruiterService = {
   },
 
   async getDashboardStats(companyId?: string) {
-    const [discoverableCandidates, applications, recentViews] = await Promise.all([
+    const [discoverableCandidates, appStatusAgg, recentViews] = await Promise.all([
       UserModel.countDocuments({
         role: 'jobseeker',
         blocked: false,
         'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
       }),
-      companyId ? ApplicationModel.find({ companyId }).lean() : [],
+      companyId
+        ? ApplicationModel.aggregate([
+            { $match: { companyId } },
+            { $group: { _id: '$status', count: { $sum: 1 } } },
+          ])
+        : [],
       companyId ? CandidateViewLogModel.countDocuments({ companyId }) : 0,
     ]);
 
-    const apps = applications as Record<string, unknown>[];
+    const statusCounts = new Map<string, number>();
+    for (const row of appStatusAgg as { _id: string; count: number }[]) {
+      statusCounts.set(String(row._id), Number(row.count || 0));
+    }
+    let totalApps = 0;
+    for (const c of statusCounts.values()) totalApps += c;
+    const appliedCount = statusCounts.get('applied') || 0;
+
     return {
       discoverableCandidates,
-      shortlistedCount: apps.filter((a) => a.status === 'shortlisted').length,
-      contactedCount: apps.filter((a) => a.status !== 'applied').length,
-      interviewsCount: apps.filter((a) => a.status === 'interview').length,
+      shortlistedCount: statusCounts.get('shortlisted') || 0,
+      contactedCount: totalApps - appliedCount,
+      interviewsCount: statusCounts.get('interview') || 0,
       recentViewsCount: recentViews,
     };
   },
 
   async getAnalytics(companyId?: string, days = 7) {
     const windowDays = Math.min(90, Math.max(1, Number(days) || 7));
+    const cutoffIso = new Date(Date.now() - windowDays * 86400000).toISOString();
     const [jobs, applications, interviews, viewLogs] = await Promise.all([
-      companyId ? JobModel.find({ companyId }).lean() : [],
-      companyId ? ApplicationModel.find({ companyId }).lean() : [],
-      companyId ? InterviewModel.find({ companyId }).lean() : [],
-      companyId ? CandidateViewLogModel.find({ companyId }).lean() : [],
+      companyId
+        ? JobModel.find({ companyId })
+            .select('id title district status viewsCount views')
+            .limit(200)
+            .lean()
+        : [],
+      companyId
+        ? ApplicationModel.find({ companyId })
+            .select('id jobId status appliedAt timeline')
+            .limit(1000)
+            .lean()
+        : [],
+      companyId
+        ? InterviewModel.find({ companyId })
+            .select('id recruiterId')
+            .limit(500)
+            .lean()
+        : [],
+      companyId
+        ? CandidateViewLogModel.find({ companyId, viewedAt: { $gte: cutoffIso } })
+            .select('action recruiterUserId viewedAt')
+            .limit(2000)
+            .lean()
+        : [],
     ]);
 
     const jobDocs = jobs as Record<string, unknown>[];
@@ -737,68 +785,104 @@ export const recruiterService = {
     companyId: string,
     recruiterUserId: string
   ) {
-    const job = await JobModel.findOne({ id: jobId }).lean();
+    const uniqueCandidateIds = Array.from(new Set(candidateIds.filter(Boolean))).slice(0, 100);
+    if (uniqueCandidateIds.length === 0) return { shortlisted: 0 };
+
+    const [job, seekers, existingApps] = await Promise.all([
+      JobModel.findOne({ id: jobId }).lean(),
+      UserModel.find({ id: { $in: uniqueCandidateIds } })
+        .select('id name phone profile')
+        .lean(),
+      ApplicationModel.find({ jobId, seekerId: { $in: uniqueCandidateIds } })
+        .select('id seekerId')
+        .lean(),
+    ]);
     if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+
     const j = job as Record<string, unknown>;
     const now = new Date().toISOString();
+    const existingBySeeker = new Map(
+      (existingApps as Record<string, unknown>[]).map((a) => [String(a.seekerId), String(a.id)])
+    );
 
-    let count = 0;
-    for (const seekerId of candidateIds) {
-      const seeker = await UserModel.findOne({ id: seekerId }).lean();
-      if (!seeker) continue;
-      const s = seeker as Record<string, unknown>;
-      const existing = await ApplicationModel.findOne({ jobId, seekerId });
-      if (existing) {
-        existing.status = 'shortlisted';
-        existing.updatedAt = now;
-        await existing.save();
+    const ops: Parameters<typeof ApplicationModel.bulkWrite>[0] = [];
+    const shortlistedIds: string[] = [];
+    const seekerNamesById = new Map<string, string>();
+
+    for (const rawSeeker of seekers as Record<string, unknown>[]) {
+      const seekerId = String(rawSeeker.id);
+      const seekerName = String(rawSeeker.name || 'Candidate');
+      seekerNamesById.set(seekerId, seekerName);
+      shortlistedIds.push(seekerId);
+
+      if (existingBySeeker.has(seekerId)) {
+        ops.push({
+          updateOne: {
+            filter: { jobId, seekerId },
+            update: {
+              $set: { status: 'shortlisted', updatedAt: now },
+              $push: {
+                timeline: { status: 'shortlisted', label: 'Shortlisted by recruiter', at: now },
+              },
+            },
+          },
+        });
       } else {
-        await ApplicationModel.create({
-          id: `app-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          jobId,
-          jobTitle: String(j.title),
-          companyId,
-          companyName: String(j.companyName),
-          seekerId,
-          seekerName: String(s.name),
-          seekerPhone: String(s.phone || ''),
-          status: 'shortlisted',
-          matchScore: computeCandidateJobMatch(s, j).score,
-          timeline: [{ status: 'shortlisted', label: 'Shortlisted by recruiter', at: now }],
-          appliedAt: now,
-          updatedAt: now,
+        ops.push({
+          insertOne: {
+            document: {
+              id: `app-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              jobId,
+              jobTitle: String(j.title),
+              companyId,
+              companyName: String(j.companyName),
+              seekerId,
+              seekerName,
+              seekerPhone: String(rawSeeker.phone || ''),
+              status: 'shortlisted',
+              matchScore: computeCandidateJobMatch(rawSeeker, j).score,
+              timeline: [{ status: 'shortlisted', label: 'Shortlisted by recruiter', at: now }],
+              appliedAt: now,
+              updatedAt: now,
+            },
+          },
         });
       }
-      await notificationService.notifyUsers({
-        userIds: [seekerId],
-        eventKey: 'application.status_shortlisted',
-        category: 'applications',
-        type: 'application',
-        priority: 'high',
-        soundCue: 'success',
-        title: `Shortlisted by ${j.companyName}`,
-        body: `You have been shortlisted for ${j.title}!`,
-        link: '/dashboard/applications',
-        email: emailTemplates.applicationStatusUpdated(
-          String(s.name || 'Candidate'),
-          String(j.title),
-          String(j.companyName),
-          'shortlisted'
-        ),
-      });
-      count++;
     }
 
-    await CandidateViewLogModel.create({
-      id: `view-${Date.now()}`,
-      companyId,
-      recruiterUserId,
-      candidateId: candidateIds[0] || 'bulk',
-      action: 'shortlist',
-      viewedAt: now,
-    });
+    if (ops.length > 0) {
+      await ApplicationModel.bulkWrite(ops, { ordered: false });
+      await Promise.allSettled([
+        notificationService.notifyUsers({
+          userIds: shortlistedIds,
+          eventKey: 'application.status_shortlisted',
+          category: 'applications',
+          type: 'application',
+          priority: 'high',
+          soundCue: 'success',
+          title: `Shortlisted by ${j.companyName}`,
+          body: `You have been shortlisted for ${j.title}!`,
+          link: '/dashboard/applications',
+          email: (u) =>
+            emailTemplates.applicationStatusUpdated(
+              String(u.name || seekerNamesById.get(String(u.id)) || 'Candidate'),
+              String(j.title),
+              String(j.companyName),
+              'shortlisted'
+            ),
+        }),
+        CandidateViewLogModel.create({
+          id: `view-${Date.now()}`,
+          companyId,
+          recruiterUserId,
+          candidateId: shortlistedIds[0] || 'bulk',
+          action: 'shortlist',
+          viewedAt: now,
+        }),
+      ]);
+    }
 
-    return { shortlisted: count };
+    return { shortlisted: shortlistedIds.length };
   },
 
   async listFolders(companyId: string) {
@@ -819,16 +903,23 @@ export const recruiterService = {
   },
 
   async toggleCandidateInFolder(folderId: string, companyId: string, candidateId: string) {
-    const folder = await RecruiterFolderModel.findOne({ id: folderId, companyId });
+    const folder = await RecruiterFolderModel.findOne({ id: folderId, companyId })
+      .select('id candidateIds')
+      .lean();
     if (!folder) throw new AppError('Folder not found', 404, 'FOLDER_NOT_FOUND');
-    const exists = folder.candidateIds.includes(candidateId);
-    if (exists) {
-      folder.candidateIds = folder.candidateIds.filter((id: string) => id !== candidateId);
-    } else {
-      folder.candidateIds.push(candidateId);
-    }
-    await folder.save();
-    return folder.toJSON();
+    const exists = Array.isArray((folder as Record<string, unknown>).candidateIds)
+      ? ((folder as Record<string, unknown>).candidateIds as string[]).includes(candidateId)
+      : false;
+    const updated = await RecruiterFolderModel.findOneAndUpdate(
+      { id: folderId, companyId },
+      exists
+        ? { $pull: { candidateIds: candidateId } }
+        : { $addToSet: { candidateIds: candidateId } },
+      { new: true }
+    ).lean();
+    if (!updated) throw new AppError('Folder not found', 404, 'FOLDER_NOT_FOUND');
+    const { _id, __v, ...rest } = updated as Record<string, unknown>;
+    return rest;
   },
 
   async deleteFolder(folderId: string, companyId: string) {
@@ -896,7 +987,11 @@ export const recruiterService = {
         uniqueIds.push(cid);
       }
     }
-    const users = await UserModel.find({ id: { $in: uniqueIds } }).lean();
+    const users = uniqueIds.length
+      ? await UserModel.find({ id: { $in: uniqueIds } })
+          .select('id name avatarInitials avatarColor avatarUrl createdAt profile resumes.id')
+          .lean()
+      : [];
     const verified = await isCompanyVerified(companyId);
     const map = new Map(users.map((u) => [String((u as Record<string, unknown>).id), u]));
     return uniqueIds

@@ -108,9 +108,11 @@ async function attachCompanyStatus(user: Record<string, unknown>): Promise<Recor
   if (!['employer', 'agency', 'recruiter'].includes(role) || !user.companyId) {
     return user;
   }
-  const comp = (await CompanyModel.findOne({ id: String(user.companyId) }).lean()) as
-    | Record<string, unknown>
-    | null;
+  const comp = (await CompanyModel.findOne({ id: String(user.companyId) })
+    .select(
+      'id name verificationStatus verificationNotes onboardingSubmitted onboardingSubmittedAt gstin cin pan verificationDocs'
+    )
+    .lean()) as Record<string, unknown> | null;
   if (!comp) return user;
 
   const verificationStatus = String(comp.verificationStatus || 'pending');
@@ -184,28 +186,40 @@ async function issueTokensForUser(
 }
 
 export const authService = {
-  async getSession(auth?: AuthTokenPayload) {
+  async getSession(auth?: AuthTokenPayload, opts?: { lite?: boolean }) {
     if (!auth) return { user: null, impersonatingFrom: null };
-    let user = await UserModel.findOne({ id: auth.userId }).lean();
+    const query = UserModel.findOne({ id: auth.userId });
+    if (opts?.lite) {
+      query.select(
+        'id name email role adminSubRole companyId employerTeamRole blocked avatarInitials avatarColor'
+      );
+    } else {
+      query.select('-passwordHash -sessions');
+    }
+    const user = await query.lean();
     if (!user) return { user: null, impersonatingFrom: null };
     let u = stripInternal(user as Record<string, unknown>);
     if (u.blocked) return { user: null, impersonatingFrom: null };
 
     // Auto-backfill profile for jobseekers (e.g. Google Sign-In users created earlier)
-    if (u.role === 'jobseeker' && !u.profile) {
+    if (!opts?.lite && u.role === 'jobseeker' && !u.profile) {
       const profile = defaultSeekerProfile();
       const updated = await UserModel.findOneAndUpdate(
         { id: u.id },
         { $set: { profile } },
         { new: true }
-      ).lean();
+      )
+        .select('-passwordHash -sessions')
+        .lean();
       if (updated) {
         u = stripInternal(updated as Record<string, unknown>);
       }
     }
 
     const impersonatingFrom = auth.impersonatedBy
-      ? await UserModel.findOne({ id: auth.impersonatedBy }).lean()
+      ? await UserModel.findOne({ id: auth.impersonatedBy })
+          .select('id name email role adminSubRole')
+          .lean()
       : null;
 
     return {

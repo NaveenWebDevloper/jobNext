@@ -717,9 +717,20 @@ export function SeekerMessagesPage() {
       });
     };
     window.addEventListener('jobznext:message', onRealtimeMessage);
-    const interval = setInterval(() => void loadThreads(), 8000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadThreads();
+      }
+    }, 20000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadThreads();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('jobznext:message', onRealtimeMessage);
+      document.removeEventListener('visibilitychange', onVisible);
       clearInterval(interval);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

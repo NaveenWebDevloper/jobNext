@@ -1,3 +1,4 @@
+import { ttlCache } from '../../core/cache';
 import { eventBus, type AuditEventPayload } from '../../core/events';
 import { AuditLogModel, PlatformSettingsModel } from './audit.model';
 
@@ -60,17 +61,19 @@ export const auditService = {
   },
 
   async getSettings() {
-    let doc = await PlatformSettingsModel.findOne({ id: 'singleton' }).lean();
-    if (!doc) {
-      doc = (await PlatformSettingsModel.create({ id: 'singleton' })).toObject();
-    }
-    const { _id, __v, ...rest } = doc as Record<string, unknown>;
-    const existingFlags = (rest.featureFlags as Record<string, unknown>) || {};
-    rest.featureFlags = {
-      ...existingFlags,
-      paidPlans: existingFlags.paidPlans === true,
-    };
-    return rest;
+    return ttlCache.getOrSet('audit:settings', 60_000, async () => {
+      let doc = await PlatformSettingsModel.findOne({ id: 'singleton' }).lean();
+      if (!doc) {
+        doc = (await PlatformSettingsModel.create({ id: 'singleton' })).toObject();
+      }
+      const { _id, __v, ...rest } = doc as Record<string, unknown>;
+      const existingFlags = (rest.featureFlags as Record<string, unknown>) || {};
+      rest.featureFlags = {
+        ...existingFlags,
+        paidPlans: existingFlags.paidPlans === true,
+      };
+      return rest;
+    });
   },
 
   async isPaidPlansEnabled(): Promise<boolean> {
@@ -90,6 +93,7 @@ export const auditService = {
       { $set: patch },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('audit:settings');
     const { _id, __v, ...after } = updated as Record<string, unknown>;
     await this.log({
       actorId: actor.id,

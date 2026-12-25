@@ -17,9 +17,13 @@ const EmailLogSchema = new Schema(
     providerMessageId: { type: String },
     reason: { type: String },
     createdAt: { type: String, default: () => new Date().toISOString(), index: true },
+    expireAt: { type: Date, default: () => new Date(Date.now() + 90 * 86400000) },
   },
   baseSchemaOptions
 );
+
+EmailLogSchema.index({ userId: 1, eventKey: 1, subject: 1, status: 1, createdAt: -1 });
+EmailLogSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export const EmailLogModel =
   mongoose.models.EmailLog || mongoose.model('EmailLog', EmailLogSchema);

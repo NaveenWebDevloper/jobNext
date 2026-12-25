@@ -45,6 +45,8 @@ const CompanySchema = new Schema(
 );
 
 CompanySchema.index({ geoLocation: '2dsphere' });
+CompanySchema.index({ verificationStatus: 1, name: 1 });
+CompanySchema.index({ sector: 1, name: 1 });
 
 export const CompanyModel =
   mongoose.models.Company || mongoose.model('Company', CompanySchema);

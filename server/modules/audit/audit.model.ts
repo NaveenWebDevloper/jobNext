@@ -17,9 +17,15 @@ const AuditLogSchema = new Schema(
     after: { type: Schema.Types.Mixed },
     ip: { type: String },
     at: { type: String, required: true, index: true },
+    expireAt: { type: Date, default: () => new Date(Date.now() + 365 * 86400000) },
   },
   baseSchemaOptions
 );
+
+AuditLogSchema.index({ at: -1 });
+AuditLogSchema.index({ targetType: 1, at: -1 });
+AuditLogSchema.index({ actorEmail: 1, at: -1 });
+AuditLogSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export const AuditLogModel =
   mongoose.models.AuditLog || mongoose.model('AuditLog', AuditLogSchema);

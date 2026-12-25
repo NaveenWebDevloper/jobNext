@@ -12,6 +12,7 @@ export const auditRouter = Router();
 auditRouter.get(
   '/public-config',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     try {
       const settings = await auditService.getSettings();
       res.json({
@@ -27,6 +28,7 @@ auditRouter.get(
         dpdpConsentText: settings.dpdpConsentText,
         featureFlags: settings.featureFlags,
         googleClientId: env.GOOGLE_CLIENT_ID || null,
+        realtimeSocket: env.ENABLE_SOCKET_IO,
       });
     } catch {
       res.json({
@@ -34,6 +36,7 @@ auditRouter.get(
         aiEnabled: true,
         featureFlags: {},
         googleClientId: env.GOOGLE_CLIENT_ID || null,
+        realtimeSocket: env.ENABLE_SOCKET_IO,
       });
     }
   })

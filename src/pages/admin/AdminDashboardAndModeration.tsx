@@ -185,8 +185,8 @@ export function AdminVerificationPage() {
   const [notes, setNotes] = useState('');
 
   const load = async () => {
-    const s = await adminService.getDashboardSnapshot();
-    setCompanies(s.companies);
+    const list = await adminService.listCompanies();
+    setCompanies(list);
   };
 
   useEffect(() => {
@@ -545,7 +545,7 @@ export function AdminModerationPage() {
   const [newBlk, setNewBlk] = useState({ type: 'keyword' as BlacklistEntry['type'], value: '', reason: '' });
 
   const load = async () => {
-    const s = await adminService.getDashboardSnapshot();
+    const s = await adminService.getModerationQueue();
     setJobs(s.jobs);
     const map: Record<string, Company> = {};
     for (const c of s.companies) map[c.id] = c;

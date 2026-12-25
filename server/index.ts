@@ -4,7 +4,7 @@ import path from 'path';
 import { Server as SocketIOServer } from 'socket.io';
 import { fileURLToPath } from 'url';
 import { app } from './app';
-import { connectDb } from './core/db';
+import { closeDb, connectDb } from './core/db';
 import { env } from './core/env';
 import { eventBus } from './core/events';
 import { verifyAccessToken } from './core/middleware/auth';
@@ -68,6 +68,21 @@ async function startServer() {
 
   httpServer.listen(env.PORT, '0.0.0.0', () => {
     console.log(`JobzNext Modular Monolith listening on http://localhost:${env.PORT}`);
+  });
+
+  const shutdown = async (signal: string) => {
+    console.info(`[Server] Received ${signal}, draining connections...`);
+    io.close();
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    await closeDb();
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+  process.once('SIGINT', () => {
+    void shutdown('SIGINT');
   });
 }
 

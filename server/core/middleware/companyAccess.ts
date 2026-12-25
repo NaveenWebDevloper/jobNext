@@ -15,8 +15,21 @@ export interface AuthorizedCompanyContext {
   companyId: string;
 }
 
+declare global {
+  namespace Express {
+    interface Request {
+      _companyContextCache?: Map<string, AuthorizedCompanyContext>;
+    }
+  }
+}
+
+const AUTH_USER_PROJECTION = 'id name email role adminSubRole companyId employerTeamRole blocked';
+const AUTH_COMPANY_PROJECTION =
+  'id name sector verificationStatus verificationNotes onboardingSubmitted onboardingSubmittedAt teamMembers planName jobCreditsRemaining logoUrl logoInitials logoColor district state address gstin cin pan';
+
 /**
- * Resolves the authorized companyId for the current user and prevents cross-tenant access.
+ * Resolves the authorized companyId for the current user and caches it on
+ * the Request object so chained middlewares and handlers avoid redundant DB lookups.
  */
 export async function getAuthorizedCompanyContext(
   req: Request,
@@ -25,33 +38,59 @@ export async function getAuthorizedCompanyContext(
   if (!req.auth) {
     throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
   }
-  const userDoc = await UserModel.findOne({ id: req.auth.userId }).lean();
+
+  const cacheKey = `${req.auth.userId}:${requestedCompanyId || '__self__'}`;
+  const cached = req._companyContextCache?.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const userDoc = await UserModel.findOne({ id: req.auth.userId })
+    .select(AUTH_USER_PROJECTION)
+    .lean();
   if (!userDoc) {
     throw new AppError('User account not found', 401, 'UNAUTHORIZED');
   }
   const user = userDoc as Record<string, unknown>;
   const userCompanyId = user.companyId ? String(user.companyId) : undefined;
 
+  let targetId: string | undefined;
   if (req.auth.role === 'admin') {
-    const targetId = requestedCompanyId || userCompanyId;
+    targetId = requestedCompanyId || userCompanyId;
     if (!targetId) {
       throw new AppError('Company ID is required', 400, 'NO_COMPANY');
     }
-    const comp = await CompanyModel.findOne({ id: targetId }).lean();
-    if (!comp) throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
-    return { user, company: comp as Record<string, unknown>, companyId: targetId };
+  } else {
+    if (!userCompanyId) {
+      throw new AppError('No company linked to this account', 400, 'NO_COMPANY');
+    }
+    if (requestedCompanyId && requestedCompanyId !== userCompanyId) {
+      throw new AppError('Not authorized to access another company', 403, 'FORBIDDEN');
+    }
+    targetId = userCompanyId;
   }
 
-  if (!userCompanyId) {
-    throw new AppError('No company linked to this account', 400, 'NO_COMPANY');
-  }
-  if (requestedCompanyId && requestedCompanyId !== userCompanyId) {
-    throw new AppError('Not authorized to access another company', 403, 'FORBIDDEN');
-  }
-
-  const comp = await CompanyModel.findOne({ id: userCompanyId }).lean();
+  const comp = await CompanyModel.findOne({ id: targetId })
+    .select(AUTH_COMPANY_PROJECTION)
+    .lean();
   if (!comp) throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
-  return { user, company: comp as Record<string, unknown>, companyId: userCompanyId };
+
+  const ctx: AuthorizedCompanyContext = {
+    user,
+    company: comp as Record<string, unknown>,
+    companyId: targetId,
+  };
+
+  if (!req._companyContextCache) {
+    req._companyContextCache = new Map();
+  }
+  req._companyContextCache.set(cacheKey, ctx);
+  if (!requestedCompanyId || requestedCompanyId === targetId) {
+    req._companyContextCache.set(`${req.auth.userId}:__self__`, ctx);
+    req._companyContextCache.set(`${req.auth.userId}:${targetId}`, ctx);
+  }
+
+  return ctx;
 }
 
 /**
@@ -134,4 +173,3 @@ export function requireVerifiedCompany() {
     }
   };
 }
-

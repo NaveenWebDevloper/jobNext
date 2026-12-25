@@ -39,6 +39,10 @@ const CandidateDocumentSchema = new Schema(
   baseSchemaOptions
 );
 
+CandidateDocumentSchema.index({ userId: 1, uploadedAt: -1 });
+CandidateDocumentSchema.index({ companyId: 1, uploadedAt: -1 }, { sparse: true });
+CandidateDocumentSchema.index({ category: 1, verificationStatus: 1, uploadedAt: -1 });
+
 export const CandidateDocumentModel =
   mongoose.models.CandidateDocument ||
   mongoose.model('CandidateDocument', CandidateDocumentSchema);

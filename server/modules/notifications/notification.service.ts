@@ -1,5 +1,5 @@
 import { eventBus, type NotificationEventPayload } from '../../core/events';
-import { sendNotificationEmail } from '../../core/mailer';
+import { getEmailBlockReason, sendNotificationEmail } from '../../core/mailer';
 import { JobAlertModel } from '../applications/application.model';
 import { CompanyModel } from '../companies/company.model';
 import { InterviewModel } from '../interviews/interview.model';
@@ -104,11 +104,9 @@ export interface NotifyUserInput {
     | ((user: Record<string, unknown>) => EmailTemplateContent | null);
 }
 
-function isDeliverableEmail(email: string): boolean {
+function hasEmailAddressShape(email: string): boolean {
   const clean = email.trim().toLowerCase();
-  if (!clean || !clean.includes('@')) return false;
-  if (clean.endsWith('.local')) return false;
-  return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
 }
 
 async function logEmailAttempt(entry: {
@@ -136,11 +134,39 @@ export const notificationService = {
     const uniqueIds = Array.from(new Set(input.userIds.map(String).filter(Boolean)));
     if (uniqueIds.length === 0) return { inAppCount: 0, emailCount: 0 };
 
-    const users = await UserModel.find({ id: { $in: uniqueIds }, blocked: { $ne: true } }).lean();
+    const users = await UserModel.find({ id: { $in: uniqueIds }, blocked: { $ne: true } })
+      .select('id name email notificationPreferences')
+      .lean();
     if (users.length === 0) return { inAppCount: 0, emailCount: 0 };
+
+    const existingDedupeUserIds = new Set<string>();
+    if (input.dedupeKey && input.dedupeWindowMs && input.dedupeWindowMs > 0) {
+      const cutoff = new Date(Date.now() - input.dedupeWindowMs).toISOString();
+      const recentRows = await NotificationModel.find({
+        userId: { $in: uniqueIds },
+        'metadata.dedupeKey': input.dedupeKey,
+        createdAt: { $gte: cutoff },
+      })
+        .select('userId')
+        .lean();
+      for (const r of recentRows) {
+        existingDedupeUserIds.add(String((r as Record<string, unknown>).userId));
+      }
+    }
 
     const now = new Date().toISOString();
     const inAppDocs: Record<string, unknown>[] = [];
+    const emailLogEntries: {
+      id: string;
+      userId?: string;
+      toEmail: string;
+      eventKey: string;
+      subject: string;
+      status: 'sent' | 'skipped' | 'failed';
+      providerMessageId?: string;
+      reason?: string;
+      createdAt: string;
+    }[] = [];
     const emailJobs: Promise<void>[] = [];
     let emailCount = 0;
 
@@ -151,18 +177,8 @@ export const notificationService = {
       const categoryAllowed = prefs.categories[input.category] !== false;
       const isTransactional = TRANSACTIONAL_EMAIL_EVENTS.has(input.eventKey);
 
-      let skipInApp = !prefs.inApp || (!categoryAllowed && !isTransactional);
-      if (!skipInApp && input.dedupeKey && input.dedupeWindowMs && input.dedupeWindowMs > 0) {
-        const cutoff = new Date(Date.now() - input.dedupeWindowMs).toISOString();
-        const recent = await NotificationModel.findOne({
-          userId,
-          'metadata.dedupeKey': input.dedupeKey,
-          createdAt: { $gte: cutoff },
-        })
-          .select('id')
-          .lean();
-        if (recent) skipInApp = true;
-      }
+      const skipInApp =
+        !prefs.inApp || (!categoryAllowed && !isTransactional) || existingDedupeUserIds.has(userId);
 
       if (!skipInApp) {
         const id = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -189,19 +205,29 @@ export const notificationService = {
         typeof input.email === 'function' ? input.email(user) : input.email;
       const userEmail = String(user.email || '').trim().toLowerCase();
 
-      if (emailContent && isDeliverableEmail(userEmail)) {
+      if (emailContent && hasEmailAddressShape(userEmail)) {
         const emailAllowed = isTransactional || (prefs.email && categoryAllowed);
+        const blockReason = getEmailBlockReason(userEmail);
+        const makeLog = (
+          status: 'sent' | 'skipped' | 'failed',
+          reason?: string,
+          providerMessageId?: string
+        ) => ({
+          id: `elog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          userId,
+          toEmail: userEmail,
+          eventKey: input.eventKey,
+          subject: emailContent.subject,
+          status,
+          providerMessageId,
+          reason,
+          createdAt: now,
+        });
+
         if (!emailAllowed) {
-          emailJobs.push(
-            logEmailAttempt({
-              userId,
-              toEmail: userEmail,
-              eventKey: input.eventKey,
-              subject: emailContent.subject,
-              status: 'skipped',
-              reason: 'user_preference_disabled',
-            })
-          );
+          emailLogEntries.push(makeLog('skipped', 'user_preference_disabled'));
+        } else if (blockReason) {
+          emailLogEntries.push(makeLog('skipped', blockReason));
         } else {
           emailJobs.push(
             (async () => {
@@ -227,25 +253,18 @@ export const notificationService = {
                 { fullHtml }
               );
               if (res.error) {
-                await logEmailAttempt({
-                  userId,
-                  toEmail: userEmail,
-                  eventKey: input.eventKey,
-                  subject: emailContent.subject,
-                  status: 'failed',
-                  reason: res.error,
-                });
+                emailLogEntries.push(makeLog('failed', res.error));
               } else {
-                emailCount += 1;
-                await logEmailAttempt({
-                  userId,
-                  toEmail: userEmail,
-                  eventKey: input.eventKey,
-                  subject: emailContent.subject,
-                  status: 'sent',
-                  providerMessageId: res.messageId,
-                  reason: res.sentViaSmtp ? undefined : 'smtp_not_configured_dev_logged',
-                });
+                if (!res.skippedReason) {
+                  emailCount += 1;
+                }
+                emailLogEntries.push(
+                  makeLog(
+                    res.skippedReason ? 'skipped' : 'sent',
+                    res.sentViaSmtp ? undefined : res.skippedReason || 'smtp_not_configured_dev_logged',
+                    res.messageId
+                  )
+                );
               }
             })()
           );
@@ -275,6 +294,12 @@ export const notificationService = {
       await Promise.allSettled(emailJobs);
     }
 
+    if (emailLogEntries.length > 0) {
+      await EmailLogModel.insertMany(emailLogEntries, { ordered: false }).catch((err) => {
+        console.warn('[EmailLog] Batch write failed:', err instanceof Error ? err.message : err);
+      });
+    }
+
     return { inAppCount: inAppDocs.length, emailCount };
   },
 
@@ -284,7 +309,7 @@ export const notificationService = {
     content: EmailTemplateContent,
     userId?: string
   ) {
-    if (!isDeliverableEmail(toEmail)) return { sent: false };
+    if (!hasEmailAddressShape(toEmail)) return { sent: false };
     const fullHtml = renderEmailHtml(content);
     const res = await sendNotificationEmail(
       toEmail,
@@ -298,11 +323,11 @@ export const notificationService = {
       toEmail,
       eventKey,
       subject: content.subject,
-      status: res.error ? 'failed' : 'sent',
+      status: res.error ? 'failed' : res.skippedReason ? 'skipped' : 'sent',
       providerMessageId: res.messageId,
-      reason: res.error || (res.sentViaSmtp ? undefined : 'smtp_not_configured_dev_logged'),
+      reason: res.error || (res.sentViaSmtp ? undefined : res.skippedReason || 'smtp_not_configured_dev_logged'),
     });
-    return { sent: !res.error };
+    return { sent: !res.error && !res.skippedReason };
   },
 
   async getCompanyRecipientIds(companyId?: string, fallbackUserId?: string): Promise<string[]> {

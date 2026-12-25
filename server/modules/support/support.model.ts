@@ -39,6 +39,9 @@ const SupportTicketSchema = new Schema(
   baseSchemaOptions
 );
 
+SupportTicketSchema.index({ status: 1, createdAt: -1 });
+SupportTicketSchema.index({ category: 1, status: 1, createdAt: -1 });
+
 export const SupportTicketModel =
   mongoose.models.SupportTicket || mongoose.model('SupportTicket', SupportTicketSchema);
 

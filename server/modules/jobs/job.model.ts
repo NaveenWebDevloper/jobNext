@@ -53,6 +53,7 @@ const JobSchema = new Schema(
     embedding: { type: [Number], select: false },
     viewsCount: { type: Number, default: 0 },
     applicationsCount: { type: Number, default: 0 },
+    savedCount: { type: Number, default: 0 },
     screeningQuestions: { type: [Schema.Types.Mixed], default: [] },
     employerUserId: { type: String, index: true },
   },
@@ -60,7 +61,15 @@ const JobSchema = new Schema(
 );
 
 JobSchema.index({ title: 'text', companyName: 'text', description: 'text', skills: 'text' });
-JobSchema.index({ status: 1, expiresAt: 1, postedAt: -1 });
+JobSchema.index({ status: 1, expiresAt: 1, featured: -1, postedAt: -1 });
+JobSchema.index({ status: 1, featured: -1, postedAt: -1 });
+JobSchema.index({ status: 1, sector: 1, district: 1, postedAt: -1 });
+JobSchema.index({ status: 1, district: 1, postedAt: -1 });
+JobSchema.index({ status: 1, state: 1, postedAt: -1 });
+JobSchema.index({ status: 1, salaryMax: -1, postedAt: -1 });
+JobSchema.index({ status: 1, isWalkIn: 1, postedAt: -1 });
+JobSchema.index({ status: 1, isGovt: 1, postedAt: -1 });
+JobSchema.index({ status: 1, isOverseas: 1, postedAt: -1 });
 JobSchema.index({ district: 1, sector: 1, status: 1 });
 JobSchema.index({ companyId: 1, status: 1, postedAt: -1 });
 JobSchema.index({ geoLocation: '2dsphere' });

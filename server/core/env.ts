@@ -19,6 +19,16 @@ export const env = {
   SMTP_FROM: process.env.SMTP_FROM || 'JobzNext <no-reply@jobznext.com>',
   APP_URL: process.env.APP_URL || 'http://localhost:3000',
   IS_VERCEL: Boolean(process.env.VERCEL),
+  MONGODB_MAX_POOL_SIZE: Number(
+    process.env.MONGODB_MAX_POOL_SIZE || (process.env.VERCEL ? 3 : 12)
+  ),
+  MONGODB_MAX_IDLE_MS: Number(
+    process.env.MONGODB_MAX_IDLE_MS || (process.env.VERCEL ? 10000 : 60000)
+  ),
+  ENABLE_SOCKET_IO: process.env.ENABLE_SOCKET_IO
+    ? process.env.ENABLE_SOCKET_IO === 'true'
+    : !process.env.VERCEL,
+  LOG_RETENTION_DAYS: Math.max(7, Number(process.env.LOG_RETENTION_DAYS || 90)),
   STORAGE_PROVIDER: (process.env.STORAGE_PROVIDER || 'mongo') as 'mongo' | 's3',
   S3_BUCKET: process.env.S3_BUCKET || '',
   S3_REGION: process.env.S3_REGION || 'ap-south-1',

@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
+import { authService } from '../../services/api';
 import { useApp } from '../../store/AppContext';
 import { BrandLogo } from '../../components/BrandLogo';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -22,16 +23,26 @@ export function EmployerPendingPage() {
     document.title = 'Verification Status — JobzNext Employer';
   }, []);
 
-  // Automatically poll session every 15s while waiting so approval unlocks immediately
+  // Lightweight session status check every 30s while visible; refresh full session only when status changes
   useEffect(() => {
     if (!user?.id) return;
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void refreshSession();
+    const currentStatus = user.companyStatus?.verificationStatus;
+    const currentSubmitted = user.companyStatus?.onboardingSubmitted;
+    const interval = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await authService.getCurrentSession(true);
+        const nextStatus = res.user?.companyStatus?.verificationStatus;
+        const nextSubmitted = res.user?.companyStatus?.onboardingSubmitted;
+        if (nextStatus !== currentStatus || nextSubmitted !== currentSubmitted) {
+          await refreshSession();
+        }
+      } catch {
+        // ignore transient poll errors
       }
-    }, 15000);
+    }, 30000);
     return () => clearInterval(interval);
-  }, [user?.id, refreshSession]);
+  }, [user?.id, user?.companyStatus?.verificationStatus, user?.companyStatus?.onboardingSubmitted, refreshSession]);
 
   if (!user) return <Navigate to="/login" replace />;
 

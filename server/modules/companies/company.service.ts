@@ -34,13 +34,18 @@ export const companyService = {
       query.verificationStatus = params.verificationStatus;
     }
     if (params?.q) {
+      const escaped = params.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       query.$or = [
-        { name: { $regex: params.q, $options: 'i' } },
-        { district: { $regex: params.q, $options: 'i' } },
-        { gstin: { $regex: params.q, $options: 'i' } },
+        { name: { $regex: escaped, $options: 'i' } },
+        { district: { $regex: escaped, $options: 'i' } },
+        { gstin: { $regex: escaped, $options: 'i' } },
       ];
     }
-    const items = await CompanyModel.find(query).sort({ name: 1 }).lean();
+    const items = await CompanyModel.find(query)
+      .select('-teamMembers -verificationDocs')
+      .sort({ name: 1 })
+      .limit(200)
+      .lean();
     return items.map((c) => clean(c as Record<string, unknown>));
   },
 

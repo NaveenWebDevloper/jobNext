@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { calculateGstBreakdown } from '../../../src/utils/domainLogic';
+import { ttlCache } from '../../core/cache';
 import { env } from '../../core/env';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
@@ -91,19 +92,25 @@ const DEFAULT_PLANS = [
   },
 ];
 
+let defaultPlansEnsured = false;
+
 async function ensureDefaultPlans() {
+  if (defaultPlansEnsured) return;
   const count = await SubscriptionPlanModel.countDocuments();
   if (count === 0) {
-    await SubscriptionPlanModel.insertMany(DEFAULT_PLANS);
+    await SubscriptionPlanModel.insertMany(DEFAULT_PLANS).catch(() => {});
   }
+  defaultPlansEnsured = true;
 }
 
 export const billingService = {
   async listPlans(includeInactive = false) {
-    await ensureDefaultPlans();
-    const query = includeInactive ? {} : { active: true };
-    const items = await SubscriptionPlanModel.find(query).sort({ sortOrder: 1, priceInr: 1 }).lean();
-    return items.map((p) => clean(p as Record<string, unknown>));
+    return ttlCache.getOrSet(`billing:plans:${includeInactive ? 'all' : 'active'}`, 120_000, async () => {
+      await ensureDefaultPlans();
+      const query = includeInactive ? {} : { active: true };
+      const items = await SubscriptionPlanModel.find(query).sort({ sortOrder: 1, priceInr: 1 }).lean();
+      return items.map((p) => clean(p as Record<string, unknown>));
+    });
   },
 
   async upsertPlan(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {
@@ -118,6 +125,7 @@ export const billingService = {
       { $set: { ...data, id, code, updatedAt: new Date().toISOString() } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('billing:plans');
 
     eventBus.emitAudit({
       actorId: actor.id,
@@ -134,6 +142,7 @@ export const billingService = {
 
   async deletePlan(id: string) {
     await SubscriptionPlanModel.findOneAndDelete({ id });
+    ttlCache.invalidate('billing:plans');
     return { ok: true };
   },
 
@@ -198,7 +207,7 @@ export const billingService = {
 
   async listTransactions(companyId?: string) {
     const query = companyId ? { companyId } : {};
-    const items = await TransactionModel.find(query).sort({ createdAt: -1 }).lean();
+    const items = await TransactionModel.find(query).sort({ createdAt: -1 }).limit(200).lean();
     return items.map((t) => clean(t as Record<string, unknown>));
   },
 

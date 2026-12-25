@@ -1,3 +1,4 @@
+import { ttlCache } from '../../core/cache';
 import { eventBus } from '../../core/events';
 import { appUrl } from '../notifications/emailTemplates';
 import { notificationService } from '../notifications/notification.service';
@@ -10,8 +11,10 @@ function clean<T extends Record<string, unknown>>(doc: T) {
 
 export const prepareService = {
   async listQuizzes() {
-    const items = await QuizTopicModel.find({ active: true }).lean();
-    return items.map((q) => clean(q as Record<string, unknown>));
+    return ttlCache.getOrSet('prepare:quizzes', 120_000, async () => {
+      const items = await QuizTopicModel.find({ active: true }).lean();
+      return items.map((q) => clean(q as Record<string, unknown>));
+    });
   },
 
   async upsertQuiz(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {
@@ -21,6 +24,7 @@ export const prepareService = {
       { $set: { ...data, id } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('prepare:quizzes');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -35,12 +39,15 @@ export const prepareService = {
 
   async deleteQuiz(id: string) {
     await QuizTopicModel.findOneAndDelete({ id });
+    ttlCache.invalidate('prepare:quizzes');
     return { ok: true };
   },
 
   async listContests() {
-    const items = await ContestSessionModel.find({ active: true }).lean();
-    return items.map((c) => clean(c as Record<string, unknown>));
+    return ttlCache.getOrSet('prepare:contests', 60_000, async () => {
+      const items = await ContestSessionModel.find({ active: true }).lean();
+      return items.map((c) => clean(c as Record<string, unknown>));
+    });
   },
 
   async upsertContest(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {
@@ -50,6 +57,7 @@ export const prepareService = {
       { $set: { ...data, id } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('prepare:contests');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -68,6 +76,7 @@ export const prepareService = {
       { $inc: { participantsCount: 1 }, $set: { registered: true } },
       { new: true }
     ).lean();
+    ttlCache.invalidate('prepare:contests');
     if (!doc) return null;
     const cleaned = clean(doc as Record<string, unknown>);
     if (userId) {

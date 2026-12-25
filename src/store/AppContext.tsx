@@ -111,6 +111,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     getBrowserNotificationPermission()
   );
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags>(DEFAULT_FEATURE_FLAGS);
+  const [realtimeSocketEnabled, setRealtimeSocketEnabled] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -118,6 +119,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const bootstrappedForUserRef = useRef<string | null>(null);
   const userRef = useRef<User | null>(null);
   const soundEnabledRef = useRef<boolean>(soundEnabled);
+  const lastNotifPollAtRef = useRef<number>(0);
 
   useEffect(() => {
     userRef.current = user;
@@ -215,8 +217,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setNotifications([]);
         return;
       }
+      lastNotifPollAtRef.current = Date.now();
       try {
-        const items = await notificationsService.listNotifications(targetId);
+        const items = await notificationsService.listNotifications(targetId, { limit: 30 });
         setNotifications(items);
 
         if (bootstrappedForUserRef.current !== targetId) {
@@ -243,11 +246,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       userRef.current = u;
       setImpersonatingFrom(imp);
       setFeatureFlags({ ...DEFAULT_FEATURE_FLAGS, ...(pub.featureFlags || {}) });
+      setRealtimeSocketEnabled(Boolean(pub.realtimeSocket));
       if (u) {
         if (u.notificationPreferences?.soundEnabled !== undefined) {
           setSoundEnabled(u.notificationPreferences.soundEnabled);
         }
-        const items = await notificationsService.listNotifications(u.id);
+        lastNotifPollAtRef.current = Date.now();
+        const items = await notificationsService.listNotifications(u.id, { limit: 30 });
         setNotifications(items);
         seenNotifIdsRef.current = new Set(items.map((n) => n.id));
         bootstrappedForUserRef.current = u.id;
@@ -270,51 +275,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshSession();
   }, [refreshSession]);
 
-  // Real-time Socket.IO listener (stateful Node) + visibility-aware polling fallback (Vercel serverless)
+  // Real-time Socket.IO listener (stateful Node only) + visibility-aware polling fallback (Vercel serverless)
   useEffect(() => {
     if (!user?.id) return;
     const uid = user.id;
-    const token = getAuthToken();
-    const socket = io({
-      path: '/socket.io',
-      auth: { token },
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 2,
-      autoConnect: true,
-    });
+    let socket: ReturnType<typeof io> | null = null;
 
-    socket.on('notification:new', () => {
-      void refreshNotifications(uid);
-    });
-    socket.on('message:new', (payload) => {
-      window.dispatchEvent(new CustomEvent('jobznext:message', { detail: payload }));
-      void refreshNotifications(uid);
-    });
-    socket.on('connect_error', () => {
-      socket.disconnect();
-    });
+    if (realtimeSocketEnabled) {
+      const token = getAuthToken();
+      socket = io({
+        path: '/socket.io',
+        auth: { token },
+        transports: ['websocket', 'polling'],
+        reconnectionAttempts: 2,
+        autoConnect: true,
+      });
+
+      socket.on('notification:new', () => {
+        void refreshNotifications(uid);
+      });
+      socket.on('message:new', (payload) => {
+        window.dispatchEvent(new CustomEvent('jobznext:message', { detail: payload }));
+        void refreshNotifications(uid);
+      });
+      socket.on('connect_error', () => {
+        socket?.disconnect();
+      });
+    }
 
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
         void refreshNotifications(uid);
       }
-    }, 12000);
+    }, 45000);
 
     const onVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshNotifications(uid);
-      }
+      if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (Date.now() - lastNotifPollAtRef.current < 10000) return;
+      void refreshNotifications(uid);
     };
     window.addEventListener('focus', onVisibilityOrFocus);
     document.addEventListener('visibilitychange', onVisibilityOrFocus);
 
     return () => {
-      socket.disconnect();
+      socket?.disconnect();
       clearInterval(interval);
       window.removeEventListener('focus', onVisibilityOrFocus);
       document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     };
-  }, [user?.id, refreshNotifications]);
+  }, [user?.id, realtimeSocketEnabled, refreshNotifications]);
 
   const toggleSoundEnabled = useCallback(async () => {
     const next = !soundEnabled;

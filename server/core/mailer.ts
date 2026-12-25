@@ -3,7 +3,49 @@ import { env } from './env';
 
 let transporter: Transporter | null = null;
 
+const RESERVED_DOMAINS = new Set(['example.com', 'example.org', 'example.net']);
+const RESERVED_TLDS = ['.local', '.test', '.example', '.invalid', '.localhost'];
+
+/** Returns a machine-readable reason if an address must never be dialed over SMTP. */
+export function getEmailBlockReason(email: string): string | null {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return 'invalid_email_format';
+  }
+  const [localPart, domain] = clean.split('@');
+  if (!localPart || !domain) return 'invalid_email_format';
+  if (localPart === 'anonymous' || localPart === 'noreply' || localPart === 'no-reply') {
+    return 'synthetic_placeholder_address';
+  }
+  if (RESERVED_DOMAINS.has(domain) || RESERVED_TLDS.some((tld) => domain.endsWith(tld))) {
+    return 'reserved_test_domain';
+  }
+  if (
+    (domain === 'jobznext.com' || domain.endsWith('.jobznext.com')) &&
+    process.env.ALLOW_JOBZNEXT_EMAILS !== 'true'
+  ) {
+    return 'non_routable_jobznext_domain';
+  }
+  return null;
+}
+
+export function isDeliverableEmail(email: string): boolean {
+  return getEmailBlockReason(email) === null;
+}
+
+function isSmtpOutboundDisabled(): boolean {
+  return (
+    process.env.SMTP_DISABLE_OUTBOUND === 'true' ||
+    process.env.NODE_ENV === 'test' ||
+    process.argv.includes('--test') ||
+    process.execArgv.some((arg) => arg.includes('test'))
+  );
+}
+
 function getTransporter(): Transporter | null {
+  if (isSmtpOutboundDisabled()) {
+    return null;
+  }
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
     return null;
   }
@@ -28,12 +70,19 @@ export async function sendPasswordResetEmail(
   toEmail: string,
   name: string,
   resetUrl: string
-): Promise<{ sentViaSmtp: boolean; devPreviewUrl?: string }> {
+): Promise<{ sentViaSmtp: boolean; devPreviewUrl?: string; skippedReason?: string }> {
+  const blockReason = getEmailBlockReason(toEmail);
+  if (blockReason) {
+    console.info(`[Auth Mailer] Skipped password reset to ${toEmail} (${blockReason})`);
+    return { sentViaSmtp: false, skippedReason: blockReason };
+  }
+
   const tx = getTransporter();
   if (!tx) {
-    console.info(`[Auth Mailer] SMTP not configured. Password reset link for ${toEmail}: ${resetUrl}`);
+    console.info(`[Auth Mailer] SMTP disabled/unconfigured. Password reset link for ${toEmail}: ${resetUrl}`);
     return {
       sentViaSmtp: false,
+      skippedReason: isSmtpOutboundDisabled() ? 'smtp_disabled_in_test' : 'smtp_not_configured',
       devPreviewUrl: env.NODE_ENV !== 'production' ? resetUrl : undefined,
     };
   }
@@ -75,11 +124,20 @@ export async function sendNotificationEmail(
   heading: string,
   bodyHtml: string,
   options?: { fullHtml?: string }
-): Promise<{ sentViaSmtp: boolean; messageId?: string; error?: string }> {
+): Promise<{ sentViaSmtp: boolean; messageId?: string; error?: string; skippedReason?: string }> {
+  const blockReason = getEmailBlockReason(toEmail);
+  if (blockReason) {
+    console.info(`[Notification Mailer] Skipped (${blockReason}) To: ${toEmail} | Subject: ${subject}`);
+    return { sentViaSmtp: false, skippedReason: blockReason };
+  }
+
   const tx = getTransporter();
   if (!tx) {
-    console.info(`[Notification Mailer] (dev) To: ${toEmail} | Subject: ${subject}`);
-    return { sentViaSmtp: false };
+    const skippedReason = isSmtpOutboundDisabled()
+      ? 'smtp_disabled_in_test'
+      : 'smtp_not_configured_dev_logged';
+    console.info(`[Notification Mailer] (${skippedReason}) To: ${toEmail} | Subject: ${subject}`);
+    return { sentViaSmtp: false, skippedReason };
   }
 
   const html =

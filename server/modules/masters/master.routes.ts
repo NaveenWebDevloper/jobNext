@@ -10,6 +10,9 @@ masterRouter.get(
   '/',
   asyncHandler(async (req, res) => {
     const includeInactive = req.query.all === 'true';
+    if (!includeInactive) {
+      res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+    }
     const data = await masterService.listAll(includeInactive);
     res.json(data);
   })

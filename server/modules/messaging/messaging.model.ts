@@ -19,6 +19,11 @@ const MessageThreadSchema = new Schema(
   baseSchemaOptions
 );
 
+MessageThreadSchema.index({ participantIds: 1, lastMessageAt: -1 });
+MessageThreadSchema.index({ seekerId: 1, lastMessageAt: -1 });
+MessageThreadSchema.index({ employerUserId: 1, lastMessageAt: -1 });
+MessageThreadSchema.index({ companyId: 1, seekerId: 1, jobId: 1 });
+
 export const MessageThreadModel =
   mongoose.models.MessageThread || mongoose.model('MessageThread', MessageThreadSchema);
 
@@ -41,12 +46,15 @@ const NotificationSchema = new Schema(
     link: { type: String },
     metadata: { type: Schema.Types.Mixed },
     createdAt: { type: String, default: () => new Date().toISOString(), index: true },
+    expireAt: { type: Date, default: () => new Date(Date.now() + 90 * 86400000) },
   },
   baseSchemaOptions
 );
 
 NotificationSchema.index({ userId: 1, createdAt: -1 });
 NotificationSchema.index({ userId: 1, read: 1 });
+NotificationSchema.index({ userId: 1, 'metadata.dedupeKey': 1, createdAt: -1 });
+NotificationSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 export const NotificationModel =
   mongoose.models.Notification || mongoose.model('Notification', NotificationSchema);

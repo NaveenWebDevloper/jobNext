@@ -17,6 +17,7 @@ const RefreshTokenSchema = new Schema(
 );
 
 RefreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+RefreshTokenSchema.index({ userId: 1, revokedAt: 1 });
 
 export const RefreshTokenModel =
   mongoose.models.RefreshToken || mongoose.model('RefreshToken', RefreshTokenSchema);
@@ -41,6 +42,7 @@ const OtpCodeSchema = new Schema(
 );
 
 OtpCodeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+OtpCodeSchema.index({ target: 1, purpose: 1, usedAt: 1, expiresAt: 1 });
 
 export const OtpCodeModel =
   mongoose.models.OtpCode || mongoose.model('OtpCode', OtpCodeSchema);

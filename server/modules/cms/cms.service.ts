@@ -1,3 +1,4 @@
+import { ttlCache } from '../../core/cache';
 import { eventBus } from '../../core/events';
 import {
   BlogPostModel,
@@ -14,8 +15,10 @@ function clean<T extends Record<string, unknown>>(doc: T) {
 
 export const cmsService = {
   async listSections() {
-    const items = await CmsSectionModel.find().sort({ order: 1 }).lean();
-    return items.map((s) => clean(s as Record<string, unknown>));
+    return ttlCache.getOrSet('cms:sections', 60_000, async () => {
+      const items = await CmsSectionModel.find().sort({ order: 1 }).lean();
+      return items.map((s) => clean(s as Record<string, unknown>));
+    });
   },
 
   async saveSections(sections: Record<string, unknown>[], actor: { id: string; email: string; role: string }) {
@@ -28,6 +31,7 @@ export const cmsService = {
         )
       )
     );
+    ttlCache.invalidate('cms:sections');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -40,8 +44,10 @@ export const cmsService = {
   },
 
   async listBanners() {
-    const items = await PromoBannerModel.find().lean();
-    return items.map((b) => clean(b as Record<string, unknown>));
+    return ttlCache.getOrSet('cms:banners', 60_000, async () => {
+      const items = await PromoBannerModel.find().lean();
+      return items.map((b) => clean(b as Record<string, unknown>));
+    });
   },
 
   async upsertBanner(data: Record<string, unknown>, actor: { id: string; email: string; role: string }) {
@@ -51,6 +57,7 @@ export const cmsService = {
       { $set: { ...data, id } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('cms:banners');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -65,12 +72,18 @@ export const cmsService = {
 
   async deleteBanner(id: string) {
     await PromoBannerModel.findOneAndDelete({ id });
+    ttlCache.invalidate('cms:banners');
     return { ok: true };
   },
 
   async listBlogs(includeDrafts = false) {
-    const query = includeDrafts ? {} : { published: true };
-    const items = await BlogPostModel.find(query).sort({ publishedAt: -1 }).lean();
+    if (!includeDrafts) {
+      return ttlCache.getOrSet('cms:blogs:pub', 60_000, async () => {
+        const items = await BlogPostModel.find({ published: true }).sort({ publishedAt: -1 }).limit(100).lean();
+        return items.map((b) => clean(b as Record<string, unknown>));
+      });
+    }
+    const items = await BlogPostModel.find({}).sort({ publishedAt: -1 }).limit(200).lean();
     return items.map((b) => clean(b as Record<string, unknown>));
   },
 
@@ -87,6 +100,7 @@ export const cmsService = {
       { $set: { ...data, id, slug } },
       { new: true, upsert: true }
     ).lean();
+    ttlCache.invalidate('cms:blogs');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -101,6 +115,7 @@ export const cmsService = {
 
   async deleteBlog(id: string) {
     await BlogPostModel.findOneAndDelete({ id });
+    ttlCache.invalidate('cms:blogs');
     return { ok: true };
   },
 
@@ -108,7 +123,7 @@ export const cmsService = {
     const query: Record<string, unknown> = {};
     if (companyId) query.companyId = companyId;
     if (!includeHidden) query.moderationStatus = 'approved';
-    const items = await CompanyReviewModel.find(query).sort({ createdAt: -1 }).lean();
+    const items = await CompanyReviewModel.find(query).sort({ createdAt: -1 }).limit(200).lean();
     return items.map((r) => clean(r as Record<string, unknown>));
   },
 
@@ -136,7 +151,7 @@ export const cmsService = {
     const query: Record<string, unknown> = {};
     if (companyId) query.companyId = companyId;
     if (!includeHidden) query.moderationStatus = 'approved';
-    const items = await InterviewExperienceModel.find(query).sort({ createdAt: -1 }).lean();
+    const items = await InterviewExperienceModel.find(query).sort({ createdAt: -1 }).limit(200).lean();
     return items.map((i) => clean(i as Record<string, unknown>));
   },
 

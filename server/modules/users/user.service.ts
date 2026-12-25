@@ -11,6 +11,9 @@ function stripInternal<T extends Record<string, unknown>>(doc: T) {
   return rest;
 }
 
+const USER_LIST_PROJECTION =
+  '-passwordHash -resumes -sessions -tourProgress -consent -notificationPreferences -profile.workExperience -profile.projects -profile.educationList';
+
 export const userService = {
   async findById(id: string) {
     const doc = await UserModel.findOne({ id }).lean();
@@ -31,7 +34,8 @@ export const userService = {
     if (params.blocked === 'true') query.blocked = true;
     if (params.blocked === 'false') query.blocked = false;
     if (params.q) {
-      const regex = { $regex: params.q, $options: 'i' };
+      const escaped = params.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escaped, $options: 'i' };
       query.$or = [{ name: regex }, { email: regex }, { phone: regex }, { id: regex }];
     }
 
@@ -40,6 +44,7 @@ export const userService = {
 
     const [items, total] = await Promise.all([
       UserModel.find(query)
+        .select(USER_LIST_PROJECTION)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -311,20 +316,51 @@ export const userService = {
   async searchCandidates(params: { q?: string; district?: string; skill?: string }) {
     const query: Record<string, unknown> = { role: 'jobseeker', blocked: false };
     if (params.district) {
-      query['seekerProfile.district'] = params.district;
-    }
-    if (params.skill) {
-      query['seekerProfile.skills'] = { $regex: params.skill, $options: 'i' };
-    }
-    if (params.q) {
-      const regex = { $regex: params.q, $options: 'i' };
-      query.$or = [
-        { name: regex },
-        { 'seekerProfile.headline': regex },
-        { 'seekerProfile.skills': regex },
+      query.$and = [
+        ...(Array.isArray(query.$and) ? (query.$and as Record<string, unknown>[]) : []),
+        {
+          $or: [
+            { 'profile.currentDistrict': params.district },
+            { 'seekerProfile.district': params.district },
+          ],
+        },
       ];
     }
-    const items = await UserModel.find(query).limit(50).lean();
+    if (params.skill) {
+      const escapedSkill = params.skill.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const skillRegex = { $regex: escapedSkill, $options: 'i' };
+      query.$and = [
+        ...(Array.isArray(query.$and) ? (query.$and as Record<string, unknown>[]) : []),
+        {
+          $or: [
+            { 'profile.skills.name': skillRegex },
+            { 'profile.skills': skillRegex },
+            { 'seekerProfile.skills': skillRegex },
+          ],
+        },
+      ];
+    }
+    if (params.q) {
+      const escapedQ = params.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escapedQ, $options: 'i' };
+      query.$and = [
+        ...(Array.isArray(query.$and) ? (query.$and as Record<string, unknown>[]) : []),
+        {
+          $or: [
+            { name: regex },
+            { 'profile.headline': regex },
+            { 'profile.skills.name': regex },
+            { 'seekerProfile.headline': regex },
+            { 'seekerProfile.skills': regex },
+          ],
+        },
+      ];
+    }
+    const items = await UserModel.find(query)
+      .select('id name email phone avatarUrl avatarInitials avatarColor role verified blocked createdAt profile seekerProfile resumes.id resumes.name resumes.isDefault')
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
     return items.map((u) => stripInternal(u as Record<string, unknown>));
   },
 };

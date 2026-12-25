@@ -50,7 +50,8 @@ authRouter.get(
   '/session',
   optionalAuth,
   asyncHandler(async (req, res) => {
-    const session = await authService.getSession(req.auth);
+    const lite = req.query.lite === '1' || req.query.lite === 'true';
+    const session = await authService.getSession(req.auth, { lite });
     res.json(session);
   })
 );

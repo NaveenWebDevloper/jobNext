@@ -1,10 +1,34 @@
 import { Router } from 'express';
+import { env } from '../../core/env';
 import { requireAuth } from '../../core/middleware/auth';
 import { requireAdminSubRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
+import { auditService } from '../audit/audit.service';
 import { cmsService } from './cms.service';
 
 export const cmsRouter = Router();
+
+cmsRouter.get(
+  '/bootstrap',
+  asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    const [sections, banners, settings, blogs] = await Promise.all([
+      cmsService.listSections(),
+      cmsService.listBanners(),
+      auditService.getSettings().catch(() => ({ featureFlags: {} } as Record<string, unknown>)),
+      cmsService.listBlogs(false),
+    ]);
+    res.json({
+      sections,
+      cmsSections: sections,
+      banners,
+      blogs,
+      featureFlags: settings.featureFlags || {},
+      googleClientId: env.GOOGLE_CLIENT_ID || null,
+      realtimeSocket: env.ENABLE_SOCKET_IO,
+    });
+  })
+);
 
 cmsRouter.get(
   '/sections',

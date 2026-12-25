@@ -88,7 +88,7 @@ const sectionPatchSchema = z.object({
   profilePatch: z.record(z.string(), z.unknown()),
 });
 
-// Update any candidate profile section safely with ownership check & updatedAt stamp
+// Update any candidate profile section safely with atomic dotted $set & updatedAt stamp
 candidateRouter.patch(
   '/profile/section',
   requireAuth,
@@ -97,18 +97,15 @@ candidateRouter.patch(
     const userId = req.auth!.userId;
     const { userFields, profilePatch } = req.body as z.infer<typeof sectionPatchSchema>;
 
-    const existing = await UserModel.findOne({ id: userId }).lean();
-    if (!existing) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-
-    const currentProfile =
-      ((existing as Record<string, unknown>).profile as Record<string, unknown>) || {};
-    const mergedProfile = {
-      ...currentProfile,
-      ...profilePatch,
-      updatedAt: new Date().toISOString(),
+    const setObj: Record<string, unknown> = {
+      'profile.updatedAt': new Date().toISOString(),
     };
-
-    const setObj: Record<string, unknown> = { profile: mergedProfile };
+    for (const [key, value] of Object.entries(profilePatch)) {
+      if (!key || key.startsWith('$') || key.includes('.')) {
+        throw new AppError(`Invalid profile field key: ${key}`, 400, 'VALIDATION_ERROR');
+      }
+      setObj[`profile.${key}`] = value;
+    }
     if (userFields?.name) setObj.name = userFields.name.trim();
     if (userFields?.phone !== undefined) setObj.phone = userFields.phone.trim();
 
@@ -116,7 +113,10 @@ candidateRouter.patch(
       { id: userId },
       { $set: setObj },
       { new: true }
-    ).lean();
+    )
+      .select('-passwordHash -sessions')
+      .lean();
+    if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
 
     const { _id, __v, passwordHash, ...cleanUser } = updated as Record<string, unknown>;
     res.json(cleanUser);

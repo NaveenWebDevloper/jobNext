@@ -79,8 +79,8 @@ function buildQuery(params: Record<string, unknown>): string {
 }
 
 export const authService = {
-  async getCurrentSession(): Promise<{ user: User | null; impersonatingFrom: User | null }> {
-    return apiRequest('/auth/session');
+  async getCurrentSession(lite = false): Promise<{ user: User | null; impersonatingFrom: User | null }> {
+    return apiRequest(lite ? '/auth/session?lite=1' : '/auth/session');
   },
 
   async demoLogin(role: UserRole, adminSubRole?: AdminSubRole): Promise<User> {
@@ -556,6 +556,7 @@ let publicConfigCache: {
     featureFlags: FeatureFlags;
     blogs: BlogPost[];
     googleClientId?: string | null;
+    realtimeSocket?: boolean;
   }>;
   at: number;
 } | null = null;
@@ -568,28 +569,23 @@ export const contentService = {
     featureFlags: FeatureFlags;
     blogs: BlogPost[];
     googleClientId?: string | null;
+    realtimeSocket?: boolean;
   }> {
     if (publicConfigCache && Date.now() - publicConfigCache.at < 30_000) {
       return publicConfigCache.promise;
     }
-    const promise = Promise.all([
-      apiRequest<CmsSectionConfig[]>('/cms/sections'),
-      apiRequest<PromoBannerConfig[]>('/cms/banners'),
-      apiRequest<{ featureFlags: FeatureFlags; googleClientId?: string | null }>('/audit/public-config'),
-      apiRequest<BlogPost[]>('/cms/blogs'),
-    ])
-      .then(([sections, banners, config, blogs]) => ({
-        sections,
-        cmsSections: sections,
-        banners,
-        featureFlags: config.featureFlags,
-        blogs,
-        googleClientId: config.googleClientId,
-      }))
-      .catch((err) => {
-        publicConfigCache = null;
-        throw err;
-      });
+    const promise = apiRequest<{
+      sections: CmsSectionConfig[];
+      cmsSections: CmsSectionConfig[];
+      banners: PromoBannerConfig[];
+      featureFlags: FeatureFlags;
+      blogs: BlogPost[];
+      googleClientId?: string | null;
+      realtimeSocket?: boolean;
+    }>('/cms/bootstrap').catch((err) => {
+      publicConfigCache = null;
+      throw err;
+    });
     publicConfigCache = { promise, at: Date.now() };
     return promise;
   },
@@ -622,13 +618,13 @@ export const contentService = {
     interviewExperiences: InterviewExperience[];
     blogs: BlogPost[];
   }> {
-    const [quizzes, contestsSessions, interviewExperiences, blogs] = await Promise.all([
+    const [quizzes, contestsSessions, interviewExperiences, pub] = await Promise.all([
       apiRequest<QuizTopic[]>('/prepare/quizzes'),
       apiRequest<ContestOrSession[]>('/prepare/contests'),
       apiRequest<InterviewExperience[]>('/cms/interviews'),
-      apiRequest<BlogPost[]>('/cms/blogs'),
+      this.getPublicConfig(),
     ]);
-    return { quizzes, contestsSessions, interviewExperiences, blogs };
+    return { quizzes, contestsSessions, interviewExperiences, blogs: pub.blogs };
   },
 
   async submitInterviewExperience(
@@ -796,6 +792,76 @@ export const adminService = {
     recentAudits: AuditLogEntry[];
   }> {
     return apiRequest('/admin/dashboard');
+  },
+
+  async listCompanies(): Promise<Company[]> {
+    return apiRequest<Company[]>('/companies');
+  },
+
+  async getModerationQueue(): Promise<{
+    jobs: Job[];
+    companies: Company[];
+    reviews: CompanyReview[];
+    blacklist: BlacklistEntry[];
+  }> {
+    const [jobsRes, companies, reviews, blacklist] = await Promise.all([
+      apiRequest<PaginatedResult<Job>>('/jobs?status=all&limit=100'),
+      apiRequest<Company[]>('/companies'),
+      apiRequest<CompanyReview[]>('/cms/reviews?all=true'),
+      apiRequest<BlacklistEntry[]>('/support/blacklist'),
+    ]);
+    return { jobs: jobsRes.items, companies, reviews, blacklist };
+  },
+
+  async getCmsWorkspace(): Promise<{
+    cmsSections: CmsSectionConfig[];
+    banners: PromoBannerConfig[];
+    blogs: (BlogPost & { published?: boolean })[];
+    featureFlags: FeatureFlags;
+  }> {
+    const [cmsSections, banners, blogs, settings] = await Promise.all([
+      apiRequest<CmsSectionConfig[]>('/cms/sections'),
+      apiRequest<PromoBannerConfig[]>('/cms/banners'),
+      apiRequest<(BlogPost & { published?: boolean })[]>('/cms/blogs?all=true'),
+      apiRequest<Record<string, unknown>>('/audit/settings'),
+    ]);
+    return {
+      cmsSections,
+      banners,
+      blogs,
+      featureFlags: (settings.featureFlags || {}) as FeatureFlags,
+    };
+  },
+
+  async listMasters(includeInactive = true): Promise<{
+    districts: Record<string, unknown>[];
+    sectors: Record<string, unknown>[];
+    skills: Record<string, unknown>[];
+    qualifications: Record<string, unknown>[];
+    plans: Record<string, unknown>[];
+  }> {
+    return apiRequest(`/masters${includeInactive ? '?all=true' : ''}`);
+  },
+
+  async getBillingWorkspace(): Promise<{
+    transactions: TransactionRecord[];
+    leads: CrmLead[];
+    companies: Company[];
+  }> {
+    const [transactions, leads, companies] = await Promise.all([
+      apiRequest<TransactionRecord[]>('/billing/transactions'),
+      apiRequest<CrmLead[]>('/billing/leads'),
+      apiRequest<Company[]>('/companies'),
+    ]);
+    return { transactions, leads, companies };
+  },
+
+  async listSupportTickets(): Promise<SupportTicket[]> {
+    return apiRequest<SupportTicket[]>('/support/tickets');
+  },
+
+  async getPlatformSettings(): Promise<Record<string, unknown>> {
+    return apiRequest<Record<string, unknown>>('/audit/settings');
   },
 
   async getDashboardSnapshot() {
@@ -1067,6 +1133,7 @@ export const adminService = {
     banners: PromoBannerConfig[],
     _actorEmail: string
   ) {
+    publicConfigCache = null;
     await apiRequest('/cms/sections', {
       method: 'PUT',
       body: JSON.stringify({ sections }),
@@ -1082,6 +1149,7 @@ export const adminService = {
   },
 
   async upsertBanner(banner: Partial<PromoBannerConfig>) {
+    publicConfigCache = null;
     return apiRequest('/cms/banners', {
       method: 'POST',
       body: JSON.stringify(banner),
@@ -1089,10 +1157,12 @@ export const adminService = {
   },
 
   async deleteBanner(id: string) {
+    publicConfigCache = null;
     return apiRequest(`/cms/banners/${id}`, { method: 'DELETE' });
   },
 
   async upsertBlog(blog: Partial<BlogPost> & { published?: boolean }) {
+    publicConfigCache = null;
     return apiRequest('/cms/blogs', {
       method: 'POST',
       body: JSON.stringify(blog),
@@ -1100,10 +1170,12 @@ export const adminService = {
   },
 
   async deleteBlog(id: string) {
+    publicConfigCache = null;
     return apiRequest(`/cms/blogs/${id}`, { method: 'DELETE' });
   },
 
   async updateFeatureFlags(flags: FeatureFlags, _actorEmail: string) {
+    publicConfigCache = null;
     return apiRequest('/audit/settings', {
       method: 'PATCH',
       body: JSON.stringify({ featureFlags: flags }),

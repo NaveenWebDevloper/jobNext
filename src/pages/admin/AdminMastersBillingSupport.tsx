@@ -41,8 +41,8 @@ export function AdminMastersPage() {
   });
 
   const load = async () => {
-    const s = await adminService.getDashboardSnapshot();
-    setMasters(s.masters as unknown as Record<MasterTab, MasterRecord[]>);
+    const m = await adminService.listMasters(true);
+    setMasters(m as unknown as Record<MasterTab, MasterRecord[]>);
   };
 
   useEffect(() => {
@@ -226,7 +226,7 @@ export function AdminPaymentsPage() {
 
   const load = async () => {
     const [s, planList, subs] = await Promise.all([
-      adminService.getDashboardSnapshot(),
+      adminService.getBillingWorkspace(),
       subscriptionsService.listPlans(true),
       adminService.listSubscriptions('all').catch(() => []),
     ]);
@@ -596,10 +596,10 @@ export function AdminSupportPage() {
   const [isInternal, setIsInternal] = useState(false);
 
   const load = async () => {
-    const s = await adminService.getDashboardSnapshot();
-    setTickets(s.tickets);
+    const list = await adminService.listSupportTickets();
+    setTickets(list);
     if (activeTicket) {
-      const updated = s.tickets.find((t) => t.id === activeTicket.id);
+      const updated = list.find((t) => t.id === activeTicket.id);
       if (updated) setActiveTicket(updated);
     }
   };
@@ -767,8 +767,8 @@ export function AdminSettingsPage() {
   };
 
   const load = async () => {
-    const [s] = await Promise.all([adminService.getDashboardSnapshot(), loadLogs(1)]);
-    setSettings(s.settings);
+    const [s] = await Promise.all([adminService.getPlatformSettings(), loadLogs(1)]);
+    setSettings(s);
   };
 
   useEffect(() => {

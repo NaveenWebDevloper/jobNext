@@ -325,16 +325,10 @@ resumeRouter.get(
         throw new AppError('Not authorized to download this resume', 403, 'FORBIDDEN');
       }
 
-      await assertRecruiterPermission(req, 'canDownloadResumes');
-
-      const [requesterUser, candidateUser] = await Promise.all([
-        UserModel.findOne({ id: requester.userId }).lean(),
-        UserModel.findOne({ id: ownerId }).lean(),
-      ]);
-
-      const companyId = (requesterUser as Record<string, unknown> | null)?.companyId as string | undefined;
-      const company = companyId ? await CompanyModel.findOne({ id: companyId }).lean() : null;
-      const companyVerified = (company as Record<string, unknown> | null)?.verificationStatus === 'approved';
+      const companyCtx = await assertRecruiterPermission(req, 'canDownloadResumes');
+      const companyId = companyCtx.companyId;
+      const company = companyCtx.company;
+      const companyVerified = company.verificationStatus === 'approved';
       if (!companyVerified) {
         throw new AppError(
           'Your company must be verified by Admin before downloading candidate resumes.',
@@ -343,6 +337,13 @@ resumeRouter.get(
         );
       }
 
+      const [candidateUser, hasApplied] = await Promise.all([
+        UserModel.findOne({ id: ownerId }).select('id profile').lean(),
+        companyId
+          ? ApplicationModel.findOne({ seekerId: ownerId, companyId }).select('id').lean()
+          : null,
+      ]);
+
       const candProfile = ((candidateUser as Record<string, unknown> | null)?.profile as Record<string, unknown>) || {};
       const privacySettings = (candProfile.privacySettings as Record<string, unknown>) || {};
       const privacyMode = candProfile.privacyMode || privacySettings.profileVisibility || 'all';
@@ -350,64 +351,68 @@ resumeRouter.get(
         throw new AppError('Candidate has restricted resume downloads.', 403, 'RESUME_PRIVATE');
       }
 
-      if (privacyMode === 'applied_only' && companyId) {
-        const applied = await ApplicationModel.findOne({ seekerId: ownerId, companyId }).lean();
-        if (!applied) {
-          throw new AppError(
-            'Candidate only shares their resume with companies they have applied to.',
-            403,
-            'APPLIED_ONLY_RESTRICTION'
-          );
-        }
+      if (privacyMode === 'applied_only' && companyId && !hasApplied) {
+        throw new AppError(
+          'Candidate only shares their resume with companies they have applied to.',
+          403,
+          'APPLIED_ONLY_RESTRICTION'
+        );
       }
 
       // Active job applicants are free; Resdex downloads consume 1 credit once per candidate per company (when paidPlans enabled)
       if (companyId) {
-        const [hasApplied, paidPlansEnabled] = await Promise.all([
-          ApplicationModel.findOne({ seekerId: ownerId, companyId }).lean(),
-          auditService.isPaidPlansEnabled(),
-        ]);
+        const paidPlansEnabled = await auditService.isPaidPlansEnabled();
         if (paidPlansEnabled && !hasApplied) {
           const alreadyUnlocked = await CandidateViewLogModel.findOne({
             companyId,
             candidateId: ownerId,
             action: 'resume_download',
-          }).lean();
+          })
+            .select('id')
+            .lean();
 
           if (!alreadyUnlocked) {
-            const activeSub = await EmployerSubscriptionModel.findOne({
-              companyId,
-              status: 'active',
-            })
-              .sort({ createdAt: -1 })
-              .lean();
+            const claimedSub = await EmployerSubscriptionModel.findOneAndUpdate(
+              {
+                companyId,
+                status: 'active',
+                creditsRemaining: { $gt: 0 },
+              },
+              { $inc: { creditsRemaining: -1 } },
+              { sort: { createdAt: -1 }, new: true }
+            ).lean();
 
-            if (activeSub) {
-              const subObj = activeSub as Record<string, unknown>;
-              if (Number(subObj.creditsRemaining ?? 0) <= 0) {
+            if (claimedSub) {
+              await CompanyModel.updateOne(
+                { id: companyId, jobCreditsRemaining: { $gt: 0 } },
+                { $inc: { jobCreditsRemaining: -1 } }
+              );
+            } else {
+              const activeSubExists = await EmployerSubscriptionModel.findOne({
+                companyId,
+                status: 'active',
+              })
+                .select('id')
+                .lean();
+              if (activeSubExists) {
                 throw new AppError(
                   'No resume unlock credits remaining. Upgrade your plan in Plans & Billing.',
                   402,
                   'INSUFFICIENT_CREDITS'
                 );
               }
-              await Promise.all([
-                EmployerSubscriptionModel.updateOne(
-                  { id: String(subObj.id) },
-                  { $inc: { creditsRemaining: -1 } }
-                ),
-                CompanyModel.updateOne({ id: companyId }, { $inc: { jobCreditsRemaining: -1 } }),
-              ]);
-            } else {
-              const compCredits = Number((company as Record<string, unknown> | null)?.jobCreditsRemaining ?? 0);
-              if (compCredits <= 0) {
+              const claimedComp = await CompanyModel.findOneAndUpdate(
+                { id: companyId, jobCreditsRemaining: { $gt: 0 } },
+                { $inc: { jobCreditsRemaining: -1 } },
+                { new: true }
+              ).lean();
+              if (!claimedComp) {
                 throw new AppError(
                   'No resume unlock credits remaining. Purchase a plan in Plans & Billing.',
                   402,
                   'INSUFFICIENT_CREDITS'
                 );
               }
-              await CompanyModel.updateOne({ id: companyId }, { $inc: { jobCreditsRemaining: -1 } });
             }
           }
         }

@@ -70,9 +70,20 @@ export function EmployerMessagesPage() {
       });
     };
     window.addEventListener('jobznext:message', onRealtimeMessage);
-    const interval = setInterval(() => void loadThreads(true), 8000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadThreads(true);
+      }
+    }, 20000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadThreads(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('jobznext:message', onRealtimeMessage);
+      document.removeEventListener('visibilitychange', onVisible);
       clearInterval(interval);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

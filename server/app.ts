@@ -2,7 +2,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
-import { connectDb, isDbConnected } from './core/db';
+import { connectDb, getDbPoolDiagnostics, isDbConnected } from './core/db';
 import { env } from './core/env';
 import { globalErrorHandler, notFoundHandler } from './core/errors';
 import { openApiSpec } from './docs/openapi';
@@ -39,9 +39,17 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '4mb' }));
 app.use(cookieParser());
 
-// Ensure MongoDB is connected on API requests (never seed on serverless requests)
+// Ensure MongoDB is connected on DB-backed API requests (never seed on serverless requests)
 app.use('/api', async (req, _res, next) => {
-  if (req.path === '/health' || req.path === '/v1/audit/public-config') {
+  if (
+    req.path === '/health' ||
+    req.path === '/openapi.json' ||
+    req.path === '/docs' ||
+    req.path.startsWith('/docs/') ||
+    req.path === '/ai' ||
+    req.path.startsWith('/ai/') ||
+    req.path.startsWith('/v1/ai/')
+  ) {
     next();
     return;
   }
@@ -57,6 +65,8 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     dbConnected: isDbConnected(),
+    realtimeSocket: env.ENABLE_SOCKET_IO,
+    pool: getDbPoolDiagnostics(),
     geminiConfigured: Boolean(env.GEMINI_API_KEY && env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
   });
 });

@@ -21,6 +21,7 @@ export function setAuthToken(token: string | null): void {
 }
 
 let refreshInFlight: Promise<string | null> | null = null;
+const inFlightGets = new Map<string, Promise<unknown>>();
 
 async function tryRefreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
@@ -47,7 +48,7 @@ async function tryRefreshAccessToken(): Promise<string | null> {
   return refreshInFlight;
 }
 
-export async function apiRequest<T>(
+async function executeApiRequest<T>(
   path: string,
   options: RequestInit = {},
   _retried = false
@@ -77,7 +78,7 @@ export async function apiRequest<T>(
   ) {
     const refreshedToken = await tryRefreshAccessToken();
     if (refreshedToken) {
-      return apiRequest<T>(path, options, true);
+      return executeApiRequest<T>(path, options, true);
     }
   }
 
@@ -95,4 +96,28 @@ export async function apiRequest<T>(
   }
 
   return res.json() as Promise<T>;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+  _retried = false
+): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  if (method === 'GET' && !options.body && !options.signal && !_retried) {
+    const token = getAuthToken();
+    const url = path.startsWith('/api') ? path : `/api/v1${path}`;
+    const dedupeKey = `${token || 'anon'}:${url}`;
+    const pending = inFlightGets.get(dedupeKey);
+    if (pending) {
+      return pending as Promise<T>;
+    }
+    const promise = executeApiRequest<T>(path, options, false).finally(() => {
+      inFlightGets.delete(dedupeKey);
+    });
+    inFlightGets.set(dedupeKey, promise);
+    return promise;
+  }
+
+  return executeApiRequest<T>(path, options, _retried);
 }

@@ -80,6 +80,7 @@ jobRouter.get(
 jobRouter.get(
   '/walk-ins',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
     res.json(await jobService.listWalkIns());
   })
 );
@@ -121,6 +122,7 @@ jobRouter.delete(
 jobRouter.get(
   '/govt-notifications',
   asyncHandler(async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
     res.json(await jobService.listGovtNotifications());
   })
 );

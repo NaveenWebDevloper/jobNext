@@ -28,6 +28,9 @@ adminRouter.get(
   requireAuth,
   requireRole('admin'),
   asyncHandler(async (_req, res) => {
+    const now = new Date();
+    const sixMonthsStart = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString();
+
     const [
       totalUsers,
       blockedUsers,
@@ -36,11 +39,11 @@ adminRouter.get(
       totalApplications,
       pendingCompanies,
       openTickets,
-      transactions,
+      revenueAgg,
       jobsBySector,
       jobsByState,
       recentAudits,
-      allUserDates,
+      signupAgg,
     ] = await Promise.all([
       UserModel.countDocuments(),
       UserModel.countDocuments({ blocked: true }),
@@ -49,7 +52,10 @@ adminRouter.get(
       ApplicationModel.countDocuments(),
       CompanyModel.countDocuments({ verificationStatus: { $ne: 'approved' } }),
       SupportTicketModel.countDocuments({ status: { $in: ['open', 'in_progress'] } }),
-      TransactionModel.find({ status: 'paid' }).lean(),
+      TransactionModel.aggregate([
+        { $match: { status: 'paid' } },
+        { $group: { _id: null, total: { $sum: '$totalInr' } } },
+      ]),
       JobModel.aggregate([
         { $group: { _id: '$sector', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
@@ -57,16 +63,15 @@ adminRouter.get(
       ]),
       JobModel.aggregate([{ $group: { _id: '$state', count: { $sum: 1 } } }]),
       AuditLogModel.find().sort({ at: -1 }).limit(10).lean(),
-      UserModel.find().select('createdAt').lean(),
+      UserModel.aggregate([
+        { $match: { createdAt: { $type: 'string', $gte: sixMonthsStart } } },
+        { $group: { _id: { $substrCP: ['$createdAt', 0, 7] }, signups: { $sum: 1 } } },
+      ]),
     ]);
 
-    const revenueInr = transactions.reduce(
-      (sum, t) => sum + Number((t as Record<string, unknown>).totalInr || 0),
-      0
-    );
+    const revenueInr = Number((revenueAgg[0] as { total?: number } | undefined)?.total || 0);
 
     // Real 6-month signup series
-    const now = new Date();
     const monthBuckets = new Map<string, { key: string; month: string; signups: number }>();
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -74,10 +79,9 @@ adminRouter.get(
       const label = d.toLocaleDateString('en-US', { month: 'short' });
       monthBuckets.set(key, { key, month: label, signups: 0 });
     }
-    for (const u of allUserDates) {
-      const ym = String((u as Record<string, unknown>).createdAt || '').slice(0, 7);
-      const bucket = monthBuckets.get(ym);
-      if (bucket) bucket.signups += 1;
+    for (const row of signupAgg as { _id: string; signups: number }[]) {
+      const bucket = monthBuckets.get(String(row._id));
+      if (bucket) bucket.signups = Number(row.signups || 0);
     }
 
     res.json({
@@ -107,61 +111,117 @@ adminRouter.get(
     const days = Math.min(365, Math.max(1, Number(req.query.days || 30)));
     const cutoff = new Date(Date.now() - days * 86400000).toISOString();
 
-    const [txns, jobs, apps, tickets, seekers] = await Promise.all([
-      TransactionModel.find({ createdAt: { $gte: cutoff } }).lean(),
-      JobModel.find().lean(),
-      ApplicationModel.find({ appliedAt: { $gte: cutoff } }).lean(),
-      SupportTicketModel.find().lean(),
-      UserModel.find({ role: 'jobseeker' }).select('profile.currentDistrict createdAt').lean(),
+    const [txnAgg, jobsByDistAgg, seekersByDistAgg, appsAgg, ticketsAgg] = await Promise.all([
+      TransactionModel.aggregate([
+        { $match: { createdAt: { $gte: cutoff } } },
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            totalInr: { $sum: { $ifNull: ['$totalInr', 0] } },
+            gstInr: {
+              $sum: {
+                $add: [
+                  { $ifNull: ['$cgst', 0] },
+                  { $ifNull: ['$sgst', 0] },
+                  { $ifNull: ['$igst', 0] },
+                ],
+              },
+            },
+          },
+        },
+      ]),
+      JobModel.aggregate([
+        { $group: { _id: { $ifNull: ['$district', 'Other'] }, count: { $sum: 1 } } },
+      ]),
+      UserModel.aggregate([
+        { $match: { role: 'jobseeker' } },
+        { $group: { _id: { $ifNull: ['$profile.currentDistrict', 'Other'] }, count: { $sum: 1 } } },
+      ]),
+      ApplicationModel.aggregate([
+        { $match: { appliedAt: { $gte: cutoff } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      SupportTicketModel.aggregate([
+        {
+          $facet: {
+            byStatus: [{ $group: { _id: '$status', count: { $sum: 1 } } }],
+            byCategory: [{ $group: { _id: '$category', count: { $sum: 1 } } }],
+          },
+        },
+      ]),
     ]);
 
-    const txnDocs = txns as Record<string, unknown>[];
-    const paidTxns = txnDocs.filter((t) => t.status === 'paid');
-    const refundedTxns = txnDocs.filter((t) => t.status === 'refunded' || t.status === 'credit_note');
+    const txnByStatus = new Map(
+      (txnAgg as { _id: string; count: number; totalInr: number; gstInr: number }[]).map((r) => [
+        String(r._id),
+        r,
+      ])
+    );
+    const paidRow = txnByStatus.get('paid');
+    const refundedRow = txnByStatus.get('refunded');
+    const creditNoteRow = txnByStatus.get('credit_note');
+    const creditIssuedRow = txnByStatus.get('credit_note_issued');
 
     const revenueSummary = {
-      paidCount: paidTxns.length,
-      paidTotalInr: paidTxns.reduce((s, t) => s + Number(t.totalInr || 0), 0),
-      gstCollectedInr: paidTxns.reduce(
-        (s, t) => s + Number(t.cgst || 0) + Number(t.sgst || 0) + Number(t.igst || 0),
-        0
-      ),
-      refundedCount: refundedTxns.length,
-      refundedTotalInr: refundedTxns.reduce((s, t) => s + Number(t.totalInr || 0), 0),
+      paidCount: Number(paidRow?.count || 0),
+      paidTotalInr: Number(paidRow?.totalInr || 0),
+      gstCollectedInr: Number(paidRow?.gstInr || 0),
+      refundedCount:
+        Number(refundedRow?.count || 0) +
+        Number(creditNoteRow?.count || 0) +
+        Number(creditIssuedRow?.count || 0),
+      refundedTotalInr:
+        Number(refundedRow?.totalInr || 0) +
+        Number(creditNoteRow?.totalInr || 0) +
+        Number(creditIssuedRow?.totalInr || 0),
     };
 
     const districtMap = new Map<string, { district: string; jobs: number; seekers: number }>();
-    for (const j of jobs as Record<string, unknown>[]) {
-      const dist = String(j.district || 'Other');
+    for (const row of jobsByDistAgg as { _id: string; count: number }[]) {
+      const dist = String(row._id || 'Other');
       const cur = districtMap.get(dist) || { district: dist, jobs: 0, seekers: 0 };
-      cur.jobs += 1;
+      cur.jobs += Number(row.count || 0);
       districtMap.set(dist, cur);
     }
-    for (const s of seekers as Record<string, unknown>[]) {
-      const prof = (s.profile as Record<string, unknown>) || {};
-      const dist = String(prof.currentDistrict || 'Other');
+    for (const row of seekersByDistAgg as { _id: string; count: number }[]) {
+      const dist = String(row._id || 'Other');
       const cur = districtMap.get(dist) || { district: dist, jobs: 0, seekers: 0 };
-      cur.seekers += 1;
+      cur.seekers += Number(row.count || 0);
       districtMap.set(dist, cur);
     }
 
-    const appDocs = apps as Record<string, unknown>[];
+    const appCounts = new Map(
+      (appsAgg as { _id: string; count: number }[]).map((r) => [String(r._id), Number(r.count || 0)])
+    );
+    const appliedTotal = Array.from(appCounts.values()).reduce((s, n) => s + n, 0);
+    const selectedCount = appCounts.get('selected') || 0;
+    const interviewCount = appCounts.get('interview') || 0;
+    const shortlistedCount = appCounts.get('shortlisted') || 0;
+
     const applicationFunnel = {
-      applied: appDocs.length,
-      shortlisted: appDocs.filter((a) => ['shortlisted', 'interview', 'selected'].includes(String(a.status))).length,
-      interview: appDocs.filter((a) => ['interview', 'selected'].includes(String(a.status))).length,
-      selected: appDocs.filter((a) => a.status === 'selected').length,
-      rejected: appDocs.filter((a) => a.status === 'rejected').length,
+      applied: appliedTotal,
+      shortlisted: shortlistedCount + interviewCount + selectedCount,
+      interview: interviewCount + selectedCount,
+      selected: selectedCount,
+      rejected: appCounts.get('rejected') || 0,
     };
 
-    const ticketDocs = tickets as Record<string, unknown>[];
+    const ticketFacet = (ticketsAgg[0] || {}) as {
+      byStatus?: { _id: string; count: number }[];
+      byCategory?: { _id: string; count: number }[];
+    };
+    const tStatus = new Map((ticketFacet.byStatus || []).map((r) => [String(r._id), Number(r.count || 0)]));
+    const tCat = new Map((ticketFacet.byCategory || []).map((r) => [String(r._id), Number(r.count || 0)]));
+    const totalTickets = Array.from(tStatus.values()).reduce((s, n) => s + n, 0);
+
     const supportSummary = {
-      total: ticketDocs.length,
-      open: ticketDocs.filter((t) => t.status === 'open').length,
-      inProgress: ticketDocs.filter((t) => t.status === 'in_progress').length,
-      resolved: ticketDocs.filter((t) => t.status === 'resolved' || t.status === 'closed').length,
-      fraudReports: ticketDocs.filter((t) => t.category === 'fraud_report').length,
-      grievances: ticketDocs.filter((t) => t.category === 'grievance').length,
+      total: totalTickets,
+      open: tStatus.get('open') || 0,
+      inProgress: tStatus.get('in_progress') || 0,
+      resolved: (tStatus.get('resolved') || 0) + (tStatus.get('closed') || 0),
+      fraudReports: tCat.get('fraud_report') || 0,
+      grievances: tCat.get('grievance') || 0,
     };
 
     res.json({

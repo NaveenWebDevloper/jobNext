@@ -794,7 +794,7 @@ export function AdminContentCmsPage() {
   const [editingBlog, setEditingBlog] = useState<(BlogPost & { published?: boolean }) | null>(null);
 
   const load = async () => {
-    const s = await adminService.getDashboardSnapshot();
+    const s = await adminService.getCmsWorkspace();
     setSections(s.cmsSections);
     setBanners(s.banners);
     setBlogs(s.blogs);

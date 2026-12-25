@@ -1,3 +1,4 @@
+import { ttlCache } from '../../core/cache';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { MasterItemModel } from './master.model';
@@ -9,17 +10,19 @@ function clean<T extends Record<string, unknown>>(doc: T) {
 
 export const masterService = {
   async listAll(includeInactive = false) {
-    const query = includeInactive ? {} : { active: true };
-    const docs = await MasterItemModel.find(query).sort({ order: 1, nameEn: 1 }).lean();
-    const items = docs.map((d) => clean(d as Record<string, unknown>));
+    return ttlCache.getOrSet(`masters:all:${includeInactive ? '1' : '0'}`, 300_000, async () => {
+      const query = includeInactive ? {} : { active: true };
+      const docs = await MasterItemModel.find(query).sort({ order: 1, nameEn: 1 }).lean();
+      const items = docs.map((d) => clean(d as Record<string, unknown>));
 
-    return {
-      districts: items.filter((i) => i.type === 'district'),
-      sectors: items.filter((i) => i.type === 'sector'),
-      skills: items.filter((i) => i.type === 'skill'),
-      qualifications: items.filter((i) => i.type === 'qualification'),
-      plans: items.filter((i) => i.type === 'plan'),
-    };
+      return {
+        districts: items.filter((i) => i.type === 'district'),
+        sectors: items.filter((i) => i.type === 'sector'),
+        skills: items.filter((i) => i.type === 'skill'),
+        qualifications: items.filter((i) => i.type === 'qualification'),
+        plans: items.filter((i) => i.type === 'plan'),
+      };
+    });
   },
 
   async createItem(
@@ -28,6 +31,7 @@ export const masterService = {
   ) {
     const id = (data.id as string) || `mst-${data.type}-${Date.now()}`;
     const created = await MasterItemModel.create({ ...data, id });
+    ttlCache.invalidate('masters:');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -53,6 +57,7 @@ export const masterService = {
       { new: true }
     ).lean();
     if (!updated) throw new AppError('Master item not found', 404, 'MASTER_NOT_FOUND');
+    ttlCache.invalidate('masters:');
 
     eventBus.emitAudit({
       actorId: actor.id,
@@ -70,6 +75,7 @@ export const masterService = {
   async deleteItem(id: string, actor: { id: string; email: string; role: string }) {
     const deleted = await MasterItemModel.findOneAndDelete({ id }).lean();
     if (!deleted) throw new AppError('Master item not found', 404, 'MASTER_NOT_FOUND');
+    ttlCache.invalidate('masters:');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
