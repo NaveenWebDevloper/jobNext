@@ -8,6 +8,7 @@
     "start": "node server/index.ts",
     "build": "vite build && esbuild server/app.ts --bundle --platform=node --format=esm --packages=external --outfile=api/_app.mjs",
     "seed": "tsx server/core/seedCli.ts",
+    "seed:partners": "tsx server/core/seedPartners.ts",
     "db:indexes": "tsx server/core/syncIndexesCli.ts",
     "db:migrate-docs": "tsx server/core/migrateDocsToS3Cli.ts",
     "preview": "vite preview",

@@ -907,6 +907,8 @@ export function AdminContentCmsPage() {
                 value={newBanner.placement}
                 onChange={(e) => setNewBanner({ ...newBanner, placement: e.target.value as PromoBannerConfig['placement'] })}
               >
+                <option value="partner_spotlight">Partner Spotlight (Home &amp; Public Showcase)</option>
+                <option value="public_inline">Public Pages Inline Ad</option>
                 <option value="top_strip">Top Strip</option>
                 <option value="hero_sponsored">Hero Sponsored</option>
               </Select>

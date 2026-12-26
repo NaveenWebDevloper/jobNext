@@ -167,12 +167,14 @@ export function Avatar({
   size = 'md',
   src,
   alt,
+  shape = 'circle',
 }: {
   initials: string;
   color?: string;
   size?: 'sm' | 'md' | 'lg';
   src?: string;
   alt?: string;
+  shape?: 'circle' | 'logo';
 }) {
   const [imgError, setImgError] = React.useState(false);
 
@@ -192,7 +194,11 @@ export function Avatar({
         src={src}
         alt={alt || initials}
         onError={() => setImgError(true)}
-        className={`rounded-full object-cover border border-[var(--border)] shrink-0 ${dims}`}
+        className={`border border-[var(--border)] shrink-0 ${dims} ${
+          shape === 'logo'
+            ? 'rounded-xl bg-white object-contain p-1'
+            : 'rounded-full object-cover'
+        }`}
       />
     );
   }

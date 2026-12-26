@@ -10,6 +10,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Button, Card, Chip, EmptyState, Modal, Select, Skeleton } from '../components/ui';
 import { JobCard } from '../components/cards/DomainCards';
+import { PartnerAdShowcase } from '../components/PartnerAdShowcase';
 import { PublicMotionItem } from '../components/PublicMotionItem';
 
 export function JobsPage() {
@@ -409,6 +410,8 @@ export function JobsPage() {
           <strong>Zero Candidate Fee Promise:</strong> Never pay money for interviews, uniforms, or offer letters.
         </span>
       </AlertBox>
+
+      <PartnerAdShowcase variant="inline" className="mb-6" />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Desktop Side Filter Panel */}

@@ -11,8 +11,14 @@ const CompanySchema = new Schema(
     district: { type: String, required: true, index: true },
     address: { type: String, default: '' },
     website: { type: String },
+    tagline: { type: String, default: '' },
+    services: { type: [String], default: [] },
     description: { type: String, default: '' },
     perks: { type: [String], default: [] },
+    isFeatured: { type: Boolean, default: false, index: true },
+    featuredOrder: { type: Number, default: 0, index: true },
+    trustScore: { type: Number, default: 85 },
+    womenSafeWorkplace: { type: Boolean, default: false },
     logoInitials: { type: String, default: 'CO' },
     logoColor: { type: String, default: '#0052CC' },
     logoUrl: { type: String, default: '' },
@@ -45,6 +51,7 @@ const CompanySchema = new Schema(
 );
 
 CompanySchema.index({ geoLocation: '2dsphere' });
+CompanySchema.index({ featuredOrder: -1, isFeatured: -1, rating: -1, name: 1 });
 CompanySchema.index({ verificationStatus: 1, name: 1 });
 CompanySchema.index({ sector: 1, name: 1 });
 

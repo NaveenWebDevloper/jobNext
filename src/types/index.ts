@@ -457,9 +457,13 @@ export interface Company {
   district: string;
   address: string;
   website?: string;
+  tagline?: string;
+  services?: string[];
   description: string;
   descriptionTe?: string;
   perks: string[];
+  isFeatured?: boolean;
+  featuredOrder?: number;
   logoInitials: string;
   logoColor: string;
   logoUrl?: string;
@@ -767,15 +771,34 @@ export interface CmsSectionConfig {
   order: number;
 }
 
+export type BannerPlacement =
+  | 'top_strip'
+  | 'hero_sponsored'
+  | 'partner_spotlight'
+  | 'public_inline';
+
 export interface PromoBannerConfig {
   id: string;
-  placement: 'top_strip' | 'hero_sponsored';
+  placement: BannerPlacement;
   titleEn: string;
   titleTe: string;
-  ctaTextEn: string;
-  ctaTextTe: string;
+  subtitleEn?: string;
+  subtitleTe?: string;
+  ctaLabel?: string;
+  ctaTextEn?: string;
+  ctaTextTe?: string;
   ctaLink: string;
   deadlineText?: string;
+  bgColor?: string;
+  imageUrl?: string;
+  logoUrl?: string;
+  targetCompanyId?: string;
+  isAdvertisement?: boolean;
+  advertiserName?: string;
+  startsAt?: string;
+  endsAt?: string;
+  startAt?: string;
+  endAt?: string;
   active: boolean;
   impressions: number;
   clicks: number;

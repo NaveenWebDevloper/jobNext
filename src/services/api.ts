@@ -590,6 +590,22 @@ export const contentService = {
     return promise;
   },
 
+  async getBanners(): Promise<PromoBannerConfig[]> {
+    const cfg = await this.getPublicConfig();
+    return cfg.banners || [];
+  },
+
+  async trackBanner(id: string, action: 'impression' | 'click'): Promise<void> {
+    try {
+      await apiRequest(`/cms/banners/${encodeURIComponent(id)}/track`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      });
+    } catch {
+      // ignore non-blocking analytics errors
+    }
+  },
+
   async getWalkIns(): Promise<WalkInEvent[]> {
     return apiRequest('/jobs/walk-ins');
   },

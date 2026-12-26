@@ -51,6 +51,7 @@ import { useApp } from '../store/AppContext';
 import { Avatar, Badge, Button, Card, Chip, ProgressBar, Skeleton } from '../components/ui';
 import { Carousel } from '../components/ui/Carousel';
 import { CompanyCard, JobCard, SectorTile } from '../components/cards/DomainCards';
+import { PartnerAdShowcase } from '../components/PartnerAdShowcase';
 import { PublicMotionItem } from '../components/PublicMotionItem';
 import { Tooltip } from '../components/tour/Tooltip';
 import { useTour } from '../components/tour/TourProvider';
@@ -381,13 +382,25 @@ export function HomePage() {
                 DRIVE’26
               </span>
               <p className="text-xs font-semibold text-[var(--text)]">
-                {lang === 'te' ? topStrip.titleTe : topStrip.titleEn}
+                {lang === 'te' ? topStrip.titleTe || topStrip.titleEn : topStrip.titleEn}
               </p>
-              <Link to={topStrip.ctaLink}>
-                <Button size="sm" className="!py-1 !px-3 !min-h-[28px] !text-[11px]">
-                  {lang === 'te' ? topStrip.ctaTextTe : topStrip.ctaTextEn}
-                </Button>
-              </Link>
+              {/^https?:\/\//i.test(topStrip.ctaLink) ? (
+                <a href={topStrip.ctaLink} target="_blank" rel="noopener noreferrer">
+                  <Button size="sm" className="!py-1 !px-3 !min-h-[28px] !text-[11px]">
+                    {lang === 'te'
+                      ? topStrip.ctaTextTe || topStrip.ctaLabel || 'Explore'
+                      : topStrip.ctaTextEn || topStrip.ctaLabel || 'Explore'}
+                  </Button>
+                </a>
+              ) : (
+                <Link to={topStrip.ctaLink}>
+                  <Button size="sm" className="!py-1 !px-3 !min-h-[28px] !text-[11px]">
+                    {lang === 'te'
+                      ? topStrip.ctaTextTe || topStrip.ctaLabel || 'Explore'
+                      : topStrip.ctaTextEn || topStrip.ctaLabel || 'Explore'}
+                  </Button>
+                </Link>
+              )}
             </div>
             <button
               type="button"
@@ -658,7 +671,7 @@ export function HomePage() {
         </section>
       )}
 
-      {/* 4. Sponsored Banner */}
+      {/* 4. Sponsored Banner & Featured Partner Ads */}
       {isSectionVisible('sponsored_banner') && heroSponsored && (
         <section className="py-4">
           <div className="mx-auto max-w-[1160px] px-4">
@@ -670,18 +683,37 @@ export function HomePage() {
                     <span>Featured Hiring Event · {heroSponsored.deadlineText || 'Limited slots'}</span>
                   </div>
                   <h2 className="mt-2 text-xl font-bold sm:text-2xl">
-                    {lang === 'te' ? heroSponsored.titleTe : heroSponsored.titleEn}
+                    {lang === 'te' ? heroSponsored.titleTe || heroSponsored.titleEn : heroSponsored.titleEn}
                   </h2>
                 </div>
-                <Link to={heroSponsored.ctaLink} className="shrink-0">
-                  <Button variant="primary" size="lg" className="!bg-white !text-slate-950 hover:!bg-slate-100">
-                    {lang === 'te' ? heroSponsored.ctaTextTe : heroSponsored.ctaTextEn}
-                  </Button>
-                </Link>
+                {/^https?:\/\//i.test(heroSponsored.ctaLink) ? (
+                  <a href={heroSponsored.ctaLink} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                    <Button variant="primary" size="lg" className="!bg-white !text-slate-950 hover:!bg-slate-100">
+                      {lang === 'te'
+                        ? heroSponsored.ctaTextTe || heroSponsored.ctaLabel || 'Explore'
+                        : heroSponsored.ctaTextEn || heroSponsored.ctaLabel || 'Explore'}
+                    </Button>
+                  </a>
+                ) : (
+                  <Link to={heroSponsored.ctaLink} className="shrink-0">
+                    <Button variant="primary" size="lg" className="!bg-white !text-slate-950 hover:!bg-slate-100">
+                      {lang === 'te'
+                        ? heroSponsored.ctaTextTe || heroSponsored.ctaLabel || 'Explore'
+                        : heroSponsored.ctaTextEn || heroSponsored.ctaLabel || 'Explore'}
+                    </Button>
+                  </Link>
+                )}
               </div>
             </div>
           </div>
         </section>
+      )}
+      {isSectionVisible('sponsored_banner') && (
+        <PartnerAdShowcase
+          banners={banners}
+          variant="spotlight"
+          placements={['partner_spotlight', 'public_inline']}
+        />
       )}
 
       {/* 5. Featured & Latest Jobs Carousel */}

@@ -16,6 +16,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Avatar, Badge, Button, Card, Chip, Input, Skeleton } from '../components/ui';
 import { CompanyCard, JobCard } from '../components/cards/DomainCards';
+import { PartnerAdShowcase } from '../components/PartnerAdShowcase';
 import { PublicMotionItem } from '../components/PublicMotionItem';
 
 export function WalkInsPage() {
@@ -84,6 +85,8 @@ export function WalkInsPage() {
           <Chip key={k.id} label={k.label} active={filterKind === k.id} onClick={() => setFilterKind(k.id as typeof filterKind)} />
         ))}
       </div>
+
+      <PartnerAdShowcase variant="inline" />
 
       {loading ? (
         <Skeleton className="h-64" />
@@ -154,6 +157,8 @@ export function GovtJobsPage() {
           <Chip key={c} label={c} active={tab === c} onClick={() => setTab(c)} />
         ))}
       </div>
+
+      <PartnerAdShowcase variant="inline" />
 
       {loading ? (
         <Skeleton className="h-64" />
@@ -251,6 +256,8 @@ export function CompaniesDirectoryPage() {
         </div>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company or district..." className="!w-72" />
       </div>
+      <PartnerAdShowcase variant="inline" />
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {filtered.map((c, index) => (
           <PublicMotionItem key={c.id} index={index} className="flex justify-center">
@@ -291,7 +298,7 @@ export function CompanyDetailPage() {
     <div className="mx-auto max-w-[1120px] px-4 py-8 space-y-6">
       <Card className="p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} />
+          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} shape="logo" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-extrabold">{company.name}</h1>
@@ -301,8 +308,23 @@ export function CompanyDetailPage() {
             <p className="mt-1 text-xs text-[var(--muted)]">
               {company.address} · Size: {company.size} · Trust Score {company.trustScore}/100 · ★ {company.rating}
             </p>
+            {company.description && (
+              <p className="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--muted)]">{company.description}</p>
+            )}
           </div>
         </div>
+        {company.website && (
+          <a
+            href={company.website}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0"
+          >
+            <Button variant="primary" size="sm">
+              Visit Official Website <ExternalLink className="h-3.5 w-3.5" />
+            </Button>
+          </a>
+        )}
       </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

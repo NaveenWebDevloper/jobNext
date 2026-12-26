@@ -19,6 +19,7 @@ import { authService, contentService } from '../services/api';
 import { callAiEndpoint } from '../services/aiClient';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Badge, Button, Card, Chip, Input, Modal, ProgressBar, Skeleton } from '../components/ui';
+import { PartnerAdShowcase } from '../components/PartnerAdShowcase';
 
 export function PreparePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -267,6 +268,8 @@ export function PreparePage() {
           <Chip key={t.id} label={t.label} active={tab === t.id} onClick={() => switchTab(t.id)} />
         ))}
       </div>
+
+      <PartnerAdShowcase variant="inline" />
 
       {loading ? (
         <Skeleton className="h-64" />

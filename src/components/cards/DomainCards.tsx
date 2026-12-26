@@ -10,6 +10,7 @@ import {
   Clock,
   Code2,
   Compass,
+  ExternalLink,
   Factory,
   GraduationCap,
   Headphones,
@@ -42,6 +43,7 @@ const SECTOR_ICON_MAP: Record<string, React.ComponentType<{ className?: string }
   HeartPulse,
   GraduationCap,
   Compass,
+  ExternalLink,
   Factory,
   TrendingUp,
   Headphones,
@@ -112,13 +114,20 @@ export function StatCard({
 
 export function CompanyCard({ company }: { company: Company }) {
   const { t } = useI18n();
-  return (
-    <div className="flex w-[250px] shrink-0 flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-md">
+  const hasWebsite = Boolean(company.website && /^https?:\/\//i.test(company.website));
+  const websiteHost = hasWebsite
+    ? company.website!.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/.*$/, '')
+    : '';
+
+  const cardInner = (
+    <div className="group flex h-full w-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/50 hover:shadow-md">
       <div>
         <div className="flex flex-col items-center text-center">
-          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} />
+          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} shape="logo" />
           <div className="mt-3 w-full rounded-xl bg-[var(--surface-muted)] px-3 py-2.5">
-            <p className="truncate text-sm font-bold text-[var(--text)]">{company.name}</p>
+            <p className="truncate text-sm font-bold text-[var(--text)] group-hover:text-[var(--primary)]">
+              {company.name}
+            </p>
             <p className="mt-1 flex items-center justify-center gap-1.5 text-xs text-[var(--muted)] tabular-nums">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
               <span className="font-semibold text-[var(--text)]">{company.rating}</span>
@@ -128,17 +137,45 @@ export function CompanyCard({ company }: { company: Company }) {
           </div>
         </div>
         <p className="mt-3 line-clamp-2 text-center text-xs leading-relaxed text-[var(--muted)]">
-          {company.district}, {company.state} · {company.verified ? 'Verified Employer' : 'Verification pending'}
+          {company.tagline || `${company.district}, ${company.state} · ${company.verified ? 'Verified Employer' : 'Verification pending'}`}
         </p>
+        {websiteHost && (
+          <p className="mt-1 truncate text-center text-[11px] font-medium text-[var(--primary)]">
+            {websiteHost}
+          </p>
+        )}
       </div>
       <div className="mt-4 flex justify-center">
-        <Link to={`/companies/${company.id}`}>
-          <Button variant="soft" size="sm">
-            {t('sections.viewJobs')}
-          </Button>
-        </Link>
+        <Button variant="soft" size="sm" className="gap-1.5">
+          <span>{hasWebsite ? 'Visit Website' : t('sections.viewJobs')}</span>
+          {hasWebsite && <ExternalLink className="h-3 w-3" />}
+        </Button>
       </div>
     </div>
+  );
+
+  if (hasWebsite) {
+    return (
+      <a
+        href={company.website}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block w-[82vw] max-w-[260px] shrink-0"
+        aria-label={`Visit ${company.name} website`}
+      >
+        {cardInner}
+      </a>
+    );
+  }
+
+  return (
+    <Link
+      to={`/companies/${company.id}`}
+      className="block w-[82vw] max-w-[260px] shrink-0"
+      aria-label={`View ${company.name} profile and jobs`}
+    >
+      {cardInner}
+    </Link>
   );
 }
 
@@ -193,6 +230,7 @@ export function JobCard({
               size="md"
               src={job.companyLogoUrl}
               alt={job.companyName}
+              shape="logo"
             />
             <div className="min-w-0">
               <Link

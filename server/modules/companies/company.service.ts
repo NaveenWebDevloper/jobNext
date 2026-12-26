@@ -43,7 +43,7 @@ export const companyService = {
     }
     const items = await CompanyModel.find(query)
       .select('-teamMembers -verificationDocs')
-      .sort({ name: 1 })
+      .sort({ featuredOrder: -1, isFeatured: -1, rating: -1, name: 1 })
       .limit(200)
       .lean();
     return items.map((c) => clean(c as Record<string, unknown>));
