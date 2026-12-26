@@ -357,7 +357,7 @@ export function PublicLayout() {
               </div>
             </div>
 
-            <div className="md:col-span-2 space-y-2 text-xs text-[var(--text)]">
+            <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
               <Link to="/about" className="block hover:text-[var(--primary)]">{t('footer.about')}</Link>
               {featureFlags.paidPlans && (
                 <Link to="/pricing" className="block hover:text-[var(--primary)]">Pricing & Plans</Link>
@@ -367,7 +367,7 @@ export function PublicLayout() {
               <Link to="/contact" className="block hover:text-[var(--primary)]">Contact & {t('footer.credits')}</Link>
             </div>
 
-            <div className="md:col-span-2 space-y-2 text-xs text-[var(--text)]">
+            <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
               <Link to="/help" className="block hover:text-[var(--primary)]">{t('footer.helpCentre')}</Link>
               <Link to="/summons" className="block hover:text-[var(--primary)]">{t('footer.summons')}</Link>
               <Link to="/grievance" className="block hover:text-[var(--primary)]">{t('footer.grievances')}</Link>
@@ -375,27 +375,12 @@ export function PublicLayout() {
               <Link to="/overseas" className="block hover:text-[var(--primary)]">MEA Overseas Safety</Link>
             </div>
 
-            <div className="md:col-span-2 space-y-2 text-xs text-[var(--text)]">
+            <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
               <Link to="/privacy" className="block hover:text-[var(--primary)]">{t('footer.privacy')}</Link>
               <Link to="/terms" className="block hover:text-[var(--primary)]">{t('footer.terms')}</Link>
               <Link to="/refund-policy" className="block hover:text-[var(--primary)]">{t('footer.refundPolicy')}</Link>
               <Link to="/fraud-alert" className="block hover:text-[var(--primary)]">{t('footer.fraudAlert')}</Link>
               <Link to="/trust-safety" className="block hover:text-[var(--primary)]">{t('footer.trustSafety')}</Link>
-            </div>
-
-            <div className="md:col-span-3">
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4">
-                <p className="text-sm font-bold text-[var(--text)]">{t('footer.applyOnGo')}</p>
-                <p className="mt-1 text-xs text-[var(--muted)]">{t('footer.applyOnGoSub')}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <span className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text)]">
-                    Google Play · {t('footer.comingSoon')}
-                  </span>
-                  <span className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text)]">
-                    App Store · {t('footer.comingSoon')}
-                  </span>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -405,8 +390,6 @@ export function PublicLayout() {
               <Link to="/jobs-in-hyderabad" className="hover:text-[var(--primary)]">Jobs in Hyderabad</Link>
               <Link to="/software-jobs-in-vijayawada" className="hover:text-[var(--primary)]">Software in Vijayawada</Link>
               <Link to="/government-jobs-telangana" className="hover:text-[var(--primary)]">TS Govt Jobs</Link>
-              <Link to="/electrician-jobs-in-guntur" className="hover:text-[var(--primary)]">Electrician Guntur</Link>
-              <Link to="/10th-pass-jobs-in-andhra-pradesh" className="hover:text-[var(--primary)]">10th Pass AP</Link>
             </div>
           </div>
         </div>
