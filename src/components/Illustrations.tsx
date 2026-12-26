@@ -60,17 +60,22 @@ export function AbstractRoleIllustration() {
   );
 }
 
-export function AbstractResumeIllustration() {
+export function AbstractResumeIllustration({ variant = 'default' }: { variant?: 'default' | 'warm' }) {
+  const accent = variant === 'warm' ? '#FF5500' : 'var(--primary)';
+  const accentSoft = variant === 'warm' ? '#FFE8D9' : 'var(--primary-soft)';
+  const cardBg = variant === 'warm' ? 'rgba(255,255,255,0.96)' : 'var(--surface)';
+  const cardBorder = variant === 'warm' ? '#E5E7EB' : 'var(--border)';
+
   return (
-    <svg viewBox="0 0 260 170" className="w-52 h-36 shrink-0" fill="none" aria-hidden="true">
-      <rect x="30" y="20" width="120" height="135" rx="14" fill="var(--surface)" stroke="var(--border)" strokeWidth="2" />
-      <circle cx="62" cy="52" r="14" fill="var(--primary-soft)" />
-      <rect x="86" y="44" width="48" height="7" rx="3.5" fill="var(--primary)" />
-      <rect x="86" y="57" width="34" height="5" rx="2.5" fill="var(--border)" />
-      <rect x="48" y="82" width="84" height="6" rx="3" fill="var(--border)" />
-      <rect x="48" y="96" width="70" height="6" rx="3" fill="var(--border)" />
-      <rect x="48" y="114" width="54" height="18" rx="9" fill="var(--primary)" />
-      <rect x="130" y="58" width="102" height="78" rx="14" fill="var(--surface)" stroke="var(--border)" strokeWidth="2" />
+    <svg viewBox="0 0 260 170" className="w-48 h-32 sm:w-52 sm:h-36 shrink-0 drop-shadow-sm" fill="none" aria-hidden="true">
+      <rect x="30" y="20" width="120" height="135" rx="16" fill={cardBg} stroke={cardBorder} strokeWidth="2" />
+      <circle cx="62" cy="52" r="14" fill={accentSoft} />
+      <rect x="86" y="44" width="48" height="7" rx="3.5" fill={accent} />
+      <rect x="86" y="57" width="34" height="5" rx="2.5" fill={cardBorder} />
+      <rect x="48" y="82" width="84" height="6" rx="3" fill={cardBorder} />
+      <rect x="48" y="96" width="70" height="6" rx="3" fill={cardBorder} />
+      <rect x="48" y="114" width="54" height="18" rx="9" fill={accent} />
+      <rect x="130" y="58" width="102" height="78" rx="16" fill={cardBg} stroke={cardBorder} strokeWidth="2" />
       <path d="M148 86H214M148 102H196" stroke="var(--muted)" strokeWidth="3" strokeLinecap="round" strokeOpacity="0.45" />
       <circle cx="206" cy="116" r="11" fill="#16A34A" fillOpacity="0.16" />
       <path d="M201 116L205 120L212 112" stroke="#16A34A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />

@@ -733,7 +733,7 @@ export function HomePage() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {SECTORS.map((sec) => (
-                <SectorTile key={sec.id} sector={sec} count={sectorCounts[sec.id] || 18} />
+                <SectorTile key={sec.id} sector={sec} count={sectorCounts[sec.id] ?? 0} />
               ))}
             </div>
           </div>
@@ -779,7 +779,7 @@ export function HomePage() {
                 >
                   <span>{lang === 'te' ? dist.nameTe : dist.nameEn}</span>
                   <span className="text-[11px] font-semibold text-[var(--muted)] tabular-nums">
-                    ({districtCounts[dist.nameEn] || 6})
+                    ({districtCounts[dist.nameEn] ?? 0})
                   </span>
                 </Link>
               ))}
@@ -1106,24 +1106,29 @@ export function HomePage() {
             </div>
 
             {/* Resume Builder Promo Card (matching Screenshot 5) */}
-            <Card className="p-6 sm:p-8 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-6">
-                <AbstractResumeIllustration />
+            <Card className="group relative overflow-hidden rounded-3xl border border-gray-200/40 bg-gradient-to-br from-[#FF7A00] via-[#FF5500] to-[#E03500] p-6 sm:p-8 text-white italic shadow-lg shadow-[#FF5500]/15 transition-all duration-500 ease-out hover:-translate-y-1 hover:border-gray-100/70 hover:shadow-2xl hover:shadow-[#FF5500]/30 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+              <div className="pointer-events-none absolute -top-16 -right-16 h-56 w-56 rounded-full bg-white/10 blur-2xl transition-transform duration-700 ease-out group-hover:scale-125 group-hover:bg-white/15" />
+              <div className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-[#FFB347]/20 blur-2xl transition-transform duration-700 ease-out group-hover:translate-x-6 group-hover:scale-125" />
+              <div className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/15 to-transparent transition-transform duration-1000 ease-out group-hover:translate-x-full" />
+              <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-6">
+                <div className="transition-transform duration-500 ease-out group-hover:scale-105 group-hover:-rotate-2">
+                  <AbstractResumeIllustration variant="warm" />
+                </div>
                 <div className="max-w-lg">
-                  <h3 className="text-xl font-bold text-[var(--text)]">
+                  <h3 className="text-xl font-bold text-white transition-transform duration-300 ease-out group-hover:translate-x-0.5">
                     {lang === 'te'
                       ? 'తెలుగు లేదా ఇంగ్లీష్‌లో ATS & టెక్నికల్ రెజ్యూమ్ తయారు చేయండి'
                       : 'Build an ATS & Blue-Collar Ready Resume in Telugu or English'}
                   </h3>
-                  <ul className="mt-2 space-y-1 text-xs text-[var(--muted)]">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />
+                  <ul className="mt-2.5 space-y-1.5 text-xs text-white/90">
+                    <li className="flex items-center gap-2 transition-transform duration-300 ease-out group-hover:translate-x-1">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-white" />
                       {lang === 'te'
                         ? 'సింపుల్ 1-పేజీ ITI / ట్రేడ్ టెంప్లేట్‌తో సహా 8 క్లీన్ టెంప్లేట్లు'
                         : '8 clean templates including a simple 1-page ITI / Trade template'}
                     </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />
+                    <li className="flex items-center gap-2 transition-transform duration-300 delay-75 ease-out group-hover:translate-x-1">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-white" />
                       {lang === 'te'
                         ? 'AI రెజ్యూమ్ పార్సర్ ద్వారా మీ ప్రొఫైల్‌ను ఆటో-ఫిల్ చేయండి'
                         : 'AI resume parser auto-fills your profile from pasted text'}
@@ -1131,8 +1136,15 @@ export function HomePage() {
                   </ul>
                 </div>
               </div>
-              <Link to="/dashboard/profile?tab=resume" className="shrink-0">
-                <Button size="lg">{lang === 'te' ? 'ఉచితంగా రెజ్యూమ్ తయారు చేయండి' : 'Build Resume Free'}</Button>
+              <Link to="/dashboard/profile?tab=resume" className="relative z-10 shrink-0">
+                <Button
+                  size="lg"
+                  variant="ghost"
+                  className="group/btn inline-flex items-center gap-2 rounded-full border border-gray-200/80 bg-white/10 px-6 text-white italic backdrop-blur-sm transition-all duration-300 ease-out hover:scale-[1.03] hover:bg-white/25 hover:border-white active:scale-[0.98]"
+                >
+                  <span>{lang === 'te' ? 'ఉచితంగా రెజ్యూమ్ తయారు చేయండి' : 'Build Resume Free'}</span>
+                  <ChevronRight className="h-4 w-4 transition-transform duration-300 ease-out group-hover/btn:translate-x-1" />
+                </Button>
               </Link>
             </Card>
           </div>
