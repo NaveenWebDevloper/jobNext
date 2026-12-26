@@ -512,7 +512,7 @@ export function EmployerPostJobPage() {
               <Input label="Min Salary (₹)" type="number" value={salaryMin} onChange={(e) => setSalaryMin(Number(e.target.value))} />
               <Input label="Max Salary (₹)" type="number" value={salaryMax} onChange={(e) => setSalaryMax(Number(e.target.value))} />
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:col-span-2">
               <Input label="Min Exp (Yrs)" type="number" min={0} value={experienceMin} onChange={(e) => setExperienceMin(Number(e.target.value))} />
               <Input label="Max Exp (Yrs)" type="number" min={0} value={experienceMax} onChange={(e) => setExperienceMax(Number(e.target.value))} />
               <Input label="Vacancies" type="number" min={1} value={vacancies} onChange={(e) => setVacancies(Number(e.target.value))} />
@@ -649,7 +649,7 @@ export function EmployerPostJobPage() {
             </div>
 
             {featureFlags.paidPlans && (
-              <div className="grid grid-cols-3 gap-3 text-xs">
+              <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
                 {[
                   { id: 'free', label: 'Free Listing', price: '₹0' },
                   { id: 'standard', label: 'Standard Boost', price: '₹999' },

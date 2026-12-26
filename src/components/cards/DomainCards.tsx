@@ -181,7 +181,7 @@ export function JobCard({
   return (
     <article
       className={`flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-[var(--primary)]/50 hover:shadow-md ${
-        compact ? 'w-[300px] shrink-0' : 'w-full'
+        compact ? 'w-[82vw] max-w-[300px] shrink-0' : 'w-full'
       }`}
     >
       <div>

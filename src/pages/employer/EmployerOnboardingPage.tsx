@@ -267,7 +267,7 @@ export function EmployerOnboardingPage() {
         )}
 
         {/* Stepper */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {[
             { num: 1 as const, label: '1. Company Profile', icon: Building2 },
             { num: 2 as const, label: '2. GSTIN & Address', icon: ShieldCheck },

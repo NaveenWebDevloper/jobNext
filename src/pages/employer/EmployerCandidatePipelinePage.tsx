@@ -782,7 +782,7 @@ export function EmployerCandidatePipelinePage() {
                   </div>
 
                   {/* Per-Job 5-Metric Visual Funnel */}
-                  <div className="grid grid-cols-5 gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-center">
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-center sm:grid-cols-5">
                     <div>
                       <p className="text-[11px] text-[var(--muted)] flex items-center justify-center gap-1">
                         <Eye className="h-3 w-3" /> Views

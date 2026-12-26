@@ -58,30 +58,37 @@ export function SeekerDashboardLayout() {
           </button>
         </div>
       )}
-      <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:px-6">
-        <div className="flex h-15 w-full items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+      <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4 lg:px-6">
+        <div className="flex h-16 w-full items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <BrandLogo />
             <Link to="/jobs" className="hidden sm:inline-block text-xs font-semibold text-[var(--primary)] hover:underline">
               Browse Jobs →
             </Link>
           </div>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={toggleLang} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-xs font-semibold cursor-pointer">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button type="button" onClick={toggleLang} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-1 text-[11px] font-semibold cursor-pointer sm:px-3 sm:text-xs">
               <Globe className="h-3.5 w-3.5 text-[var(--primary)]" />
               {lang === 'en' ? 'తెలుగు' : 'EN'}
             </button>
-            <TourLauncherButton tourId="tour_seeker_start" />
-            <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
+            <div className="hidden sm:block">
+              <TourLauncherButton tourId="tour_seeker_start" />
+            </div>
+            <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="hidden sm:inline-flex rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             <div data-tour="notif-bell">
               <NotificationBell />
             </div>
-            {user && <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />}
+            {user && (
+              <div className="hidden sm:block">
+                <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />
+              </div>
+            )}
             <Button
               variant="ghost"
               size="sm"
+              className="!px-2 sm:!px-3"
               onClick={async () => {
                 await logout();
                 navigate('/');
@@ -173,27 +180,31 @@ export function EmployerLayout() {
           </button>
         </div>
       )}
-      <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:px-6">
-        <div className="flex h-15 w-full items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+      <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4 lg:px-6">
+        <div className="flex h-16 w-full items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <BrandLogo />
             <span className="hidden sm:inline-block text-xs font-semibold text-[var(--muted)]">Employer Portal</span>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <Link to="/employer/post-job" data-tour="emp-post-job">
-              <Button size="sm">
+              <Button size="sm" className="!px-2.5 sm:!px-3.5 text-xs">
                 <PlusCircle className="h-3.5 w-3.5" />
-                Post a Job
+                <span className="hidden sm:inline">Post a Job</span>
+                <span className="sm:hidden">Post</span>
               </Button>
             </Link>
-            <TourLauncherButton tourId="tour_employer_start" />
-            <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
+            <div className="hidden sm:block">
+              <TourLauncherButton tourId="tour_employer_start" />
+            </div>
+            <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" className="hidden sm:inline-flex rounded-full border border-[var(--border)] p-1.5 cursor-pointer">
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             <NotificationBell />
             <Button
               variant="ghost"
               size="sm"
+              className="!px-2 sm:!px-3"
               onClick={async () => {
                 await logout();
                 navigate('/');

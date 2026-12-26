@@ -345,7 +345,7 @@ export function JobDetailPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1120px] px-4 py-8">
+    <div className="mx-auto max-w-[1120px] px-4 pt-6 pb-24 md:py-8">
       <nav className="mb-4 text-xs text-[var(--muted)]" aria-label="Breadcrumb">
         <Link to="/" className="hover:text-[var(--primary)]">Home</Link>
         <span className="mx-2">/</span>
@@ -575,13 +575,14 @@ export function JobDetailPage() {
       </div>
 
       {/* Sticky Mobile Apply Bar */}
-      <div className="no-print fixed bottom-14 left-0 right-0 z-20 flex items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 md:hidden">
-        <div>
-          <p className="text-xs font-bold text-[var(--text)] truncate max-w-[190px]">{job.title}</p>
+      <div className="no-print fixed bottom-14 left-0 right-0 z-20 flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm px-4 py-2.5 shadow-[0_-2px_10px_rgba(15,23,42,0.06)] md:hidden">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-[var(--text)] truncate">{job.title}</p>
           <p className="text-[11px] text-[var(--muted)]">{formatSalaryInr(job.salaryMin, job.salaryMax, job.salaryPeriod, lang)}</p>
         </div>
         <Button
           size="sm"
+          className="shrink-0"
           disabled={alreadyApplied || isExpired}
           onClick={() => (user ? setApplyOpen(true) : navigate('/login'))}
         >

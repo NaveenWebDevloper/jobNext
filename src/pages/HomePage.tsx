@@ -614,13 +614,13 @@ export function HomePage() {
                   <PublicMotionItem key={qa.to} index={index}>
                     <Link
                       to={qa.to}
-                      className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-[var(--primary)] hover:shadow-sm"
+                      className="group flex max-w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-[var(--primary)] hover:shadow-sm"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${qa.bg}`}>
                           <Icon className="h-4 w-4" />
                         </div>
-                        <span className="whitespace-nowrap text-xs font-bold text-[var(--text)] group-hover:text-[var(--primary)] sm:text-[13px]">
+                        <span className="text-xs font-bold text-[var(--text)] group-hover:text-[var(--primary)] sm:whitespace-nowrap sm:text-[13px]">
                           {qa.label}
                         </span>
                       </div>
@@ -804,7 +804,7 @@ export function HomePage() {
               </div>
               <Carousel ariaLabel="Walk-ins and campus drives">
                 {walkIns.slice(0, 8).map((w) => (
-                  <Card key={w.id} className="w-[290px] shrink-0 p-4 flex flex-col justify-between">
+                  <Card key={w.id} className="w-[82vw] max-w-[290px] shrink-0 p-4 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <Badge tone={w.type === 'campus-drive' ? 'info' : 'warning'}>
@@ -1076,7 +1076,7 @@ export function HomePage() {
               </h3>
               <Carousel ariaLabel="Contests and sessions">
                 {contestsSessions.map((cs) => (
-                  <Card key={cs.id} className="w-[300px] shrink-0 p-4 flex flex-col justify-between">
+                  <Card key={cs.id} className="w-[82vw] max-w-[300px] shrink-0 p-4 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center justify-between text-xs">
                         <Badge tone={cs.kind === 'contest' ? 'primary' : 'info'}>

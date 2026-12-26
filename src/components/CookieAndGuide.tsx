@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { MessageSquare, Send, ShieldAlert, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { callAiEndpoint } from '../services/aiClient';
@@ -28,7 +28,7 @@ export function CookieBanner() {
   };
 
   return (
-    <div className="no-print fixed bottom-16 left-4 right-4 z-40 mx-auto max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl md:bottom-4">
+    <div className="no-print fixed bottom-[72px] left-3 right-3 z-40 mx-auto max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl md:bottom-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-xs text-[var(--muted)]">
           <p className="font-semibold text-[var(--text)]">Privacy & Cookie Preferences</p>
@@ -65,6 +65,7 @@ export function CookieBanner() {
 export function JobzNextGuideWidget() {
   const { lang } = useI18n();
   const { featureFlags } = useApp();
+  const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -108,17 +109,25 @@ export function JobzNextGuideWidget() {
     }
   };
 
+  const isJobDetail = /^\/jobs\/[^/]+/.test(pathname);
+
   return (
-    <div data-tour="guide-widget" className="no-print fixed bottom-[72px] right-3 z-40 md:bottom-5 md:right-5">
+    <div
+      data-tour="guide-widget"
+      className={`no-print fixed right-3 z-40 md:bottom-5 md:right-5 ${
+        isJobDetail ? 'bottom-[128px]' : 'bottom-[72px]'
+      }`}
+    >
       {!open ? (
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open JobzNext Guide Assistant"
-          className="flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 py-2 text-[11px] font-semibold text-white shadow-lg hover:bg-[var(--primary-hover)] cursor-pointer sm:gap-2 sm:px-4 sm:py-2.5 sm:text-xs"
+          title={lang === 'te' ? 'JobzNext గైడ్' : 'JobzNext Guide'}
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-lg hover:bg-[var(--primary-hover)] cursor-pointer sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-2.5 sm:text-xs sm:font-semibold"
         >
-          <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          <span>{lang === 'te' ? 'JobzNext గైడ్' : 'JobzNext Guide'}</span>
+          <MessageSquare className="h-4 w-4 shrink-0" />
+          <span className="hidden sm:inline">{lang === 'te' ? 'JobzNext గైడ్' : 'JobzNext Guide'}</span>
         </button>
       ) : (
         <div className="flex h-[420px] w-[330px] max-w-[calc(100vw-24px)] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl overflow-hidden">

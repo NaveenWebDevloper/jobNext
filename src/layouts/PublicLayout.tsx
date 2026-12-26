@@ -8,6 +8,7 @@ import {
   Briefcase,
   CalendarClock,
   Globe,
+  HelpCircle,
   Home,
   LogOut,
   Menu,
@@ -23,6 +24,7 @@ import { useApp } from '../store/AppContext';
 import { BrandLogo } from '../components/BrandLogo';
 import { NotificationBell } from '../components/NotificationBell';
 import { TourLauncherButton } from '../components/tour/TourLauncherButton';
+import { useTour } from '../components/tour/TourProvider';
 import { getPostLoginRoute } from '../components/RouteGuards';
 import { Avatar, Button } from '../components/ui';
 import { CookieBanner, JobzNextGuideWidget } from '../components/CookieAndGuide';
@@ -36,6 +38,7 @@ export function PublicLayout() {
   }, []);
 
   const { t, lang, toggleLang } = useI18n();
+  const { startTour } = useTour();
   const {
     user,
     impersonatingFrom,
@@ -85,8 +88,8 @@ export function PublicLayout() {
 
       {/* Sticky White Header matching reference screenshots */}
       <header className="no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm shadow-[0_1px_4px_rgba(15,23,42,0.05)]">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-6">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-2 px-2.5 sm:gap-4 sm:px-4">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-6">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -181,13 +184,15 @@ export function PublicLayout() {
               data-tour="header-lang"
               onClick={toggleLang}
               aria-label="Switch language between English and Telugu"
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--text)] hover:border-[var(--primary)] whitespace-nowrap shrink-0 cursor-pointer sm:gap-1.5 sm:px-3 sm:py-1.5"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-semibold text-[var(--text)] hover:border-[var(--primary)] whitespace-nowrap shrink-0 cursor-pointer sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
             >
               <Globe className="h-3.5 w-3.5 text-[var(--primary)]" />
               <span>{lang === 'en' ? 'తెలుగు' : 'EN'}</span>
             </button>
 
-            <TourLauncherButton tourId="tour_public_welcome" />
+            <div className="hidden sm:block">
+              <TourLauncherButton tourId="tour_public_welcome" />
+            </div>
 
             {/* Theme Toggle */}
             <button
@@ -203,24 +208,31 @@ export function PublicLayout() {
             <NotificationBell />
 
             {!user ? (
-              <div className="hidden sm:flex items-center gap-2 shrink-0">
-                <Link to="/login">
-                  <Button variant="outline" size="sm">
+              <>
+                <Link to="/login" className="sm:hidden shrink-0">
+                  <Button variant="outline" size="sm" className="!min-h-[30px] !px-2.5 !py-1 text-[11px]">
                     {t('nav.login')}
                   </Button>
                 </Link>
-                <Link to="/login?mode=register">
-                  <Button variant="secondary" size="sm">
-                    {t('nav.register')}
-                  </Button>
-                </Link>
-                <Link
-                  to="/for-employers"
-                  className="hidden md:inline-block pl-1 text-xs font-semibold text-[var(--text)] hover:text-[var(--primary)] whitespace-nowrap"
-                >
-                  {t('nav.forEmployers')}
-                </Link>
-              </div>
+                <div className="hidden sm:flex items-center gap-2 shrink-0">
+                  <Link to="/login">
+                    <Button variant="outline" size="sm">
+                      {t('nav.login')}
+                    </Button>
+                  </Link>
+                  <Link to="/login?mode=register">
+                    <Button variant="secondary" size="sm">
+                      {t('nav.register')}
+                    </Button>
+                  </Link>
+                  <Link
+                    to="/for-employers"
+                    className="hidden md:inline-block pl-1 text-xs font-semibold text-[var(--text)] hover:text-[var(--primary)] whitespace-nowrap"
+                  >
+                    {t('nav.forEmployers')}
+                  </Link>
+                </div>
+              </>
             ) : (
               <div className="relative">
                 <button
@@ -229,9 +241,9 @@ export function PublicLayout() {
                     setProfileOpen((p) => !p);
                   }}
                   aria-label="Open account menu"
-                  className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-2.5 pr-1 hover:border-[var(--primary)] cursor-pointer"
+                  className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:py-1 sm:pl-2.5 sm:pr-1 hover:border-[var(--primary)] cursor-pointer"
                 >
-                  <Menu className="h-4 w-4 text-[var(--muted)]" />
+                  <Menu className="hidden sm:block h-4 w-4 text-[var(--muted)]" />
                   <Avatar initials={user.avatarInitials} color={user.avatarColor} size="sm" src={user.profile?.photoUrl || user.avatarUrl} alt={user.name} />
                 </button>
                 {profileOpen && (
@@ -311,8 +323,19 @@ export function PublicLayout() {
             <div className="mt-auto space-y-2 border-t border-[var(--border)] pt-4">
               <button
                 type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  startTour('tour_public_welcome');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-semibold cursor-pointer"
+              >
+                <span>{lang === 'te' ? 'గైడ్ & టూర్' : 'Start Guided Tour'}</span>
+                <HelpCircle className="h-4 w-4 text-[var(--primary)]" />
+              </button>
+              <button
+                type="button"
                 onClick={toggleDarkMode}
-                className="flex w-full items-center justify-between rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-semibold"
+                className="flex w-full items-center justify-between rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-semibold cursor-pointer"
               >
                 <span>{darkMode ? t('common.lightMode') : t('common.darkMode')}</span>
                 {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -339,7 +362,7 @@ export function PublicLayout() {
       </main>
 
       {/* Footer matching reference screenshots */}
-      <footer className="no-print border-t border-[var(--border)] bg-[var(--surface)] pt-12 pb-20 md:pb-10">
+      <footer className="no-print border-t border-[var(--border)] bg-[var(--surface)] pt-10 pb-28 md:pt-12 md:pb-10">
         <div className="mx-auto max-w-[1200px] px-4">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
             <div className="md:col-span-3 space-y-4">
@@ -349,7 +372,7 @@ export function PublicLayout() {
               </p>
               <div>
                 <p className="text-xs font-bold text-[var(--text)]">{t('footer.officialEmails')}</p>
-                <div className="mt-1.5 space-y-1 text-xs text-[var(--muted)]">
+                <div className="mt-1.5 space-y-1 text-xs text-[var(--muted)] break-words">
                   <p>jobs@jobznext.com · careers@jobznext.com</p>
                   <p>recruiters@jobznext.com · support@jobznext.com</p>
                   <p>contact@jobznext.com</p>
@@ -357,36 +380,38 @@ export function PublicLayout() {
               </div>
             </div>
 
-            <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
-              <Link to="/about" className="block hover:text-[var(--primary)]">{t('footer.about')}</Link>
-              {featureFlags.paidPlans && (
-                <Link to="/pricing" className="block hover:text-[var(--primary)]">Pricing & Plans</Link>
-              )}
-              <Link to="/for-employers" className="block hover:text-[var(--primary)]">{t('footer.employerHome')}</Link>
-              <Link to="/blog" className="block hover:text-[var(--primary)]">Career Blog</Link>
-              <Link to="/contact" className="block hover:text-[var(--primary)]">Contact & {t('footer.credits')}</Link>
-            </div>
+            <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 md:contents">
+              <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
+                <Link to="/about" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.about')}</Link>
+                {featureFlags.paidPlans && (
+                  <Link to="/pricing" className="block py-0.5 hover:text-[var(--primary)]">Pricing & Plans</Link>
+                )}
+                <Link to="/for-employers" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.employerHome')}</Link>
+                <Link to="/blog" className="block py-0.5 hover:text-[var(--primary)]">Career Blog</Link>
+                <Link to="/contact" className="block py-0.5 hover:text-[var(--primary)]">Contact & {t('footer.credits')}</Link>
+              </div>
 
-            <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
-              <Link to="/help" className="block hover:text-[var(--primary)]">{t('footer.helpCentre')}</Link>
-              <Link to="/summons" className="block hover:text-[var(--primary)]">{t('footer.summons')}</Link>
-              <Link to="/grievance" className="block hover:text-[var(--primary)]">{t('footer.grievances')}</Link>
-              <Link to="/report" className="block hover:text-[var(--primary)]">{t('footer.reportIssue')}</Link>
-              <Link to="/overseas" className="block hover:text-[var(--primary)]">MEA Overseas Safety</Link>
-            </div>
+              <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
+                <Link to="/help" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.helpCentre')}</Link>
+                <Link to="/summons" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.summons')}</Link>
+                <Link to="/grievance" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.grievances')}</Link>
+                <Link to="/report" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.reportIssue')}</Link>
+                <Link to="/overseas" className="block py-0.5 hover:text-[var(--primary)]">MEA Overseas Safety</Link>
+              </div>
 
-            <div className="md:col-span-3 space-y-2 text-xs text-[var(--text)]">
-              <Link to="/privacy" className="block hover:text-[var(--primary)]">{t('footer.privacy')}</Link>
-              <Link to="/terms" className="block hover:text-[var(--primary)]">{t('footer.terms')}</Link>
-              <Link to="/refund-policy" className="block hover:text-[var(--primary)]">{t('footer.refundPolicy')}</Link>
-              <Link to="/fraud-alert" className="block hover:text-[var(--primary)]">{t('footer.fraudAlert')}</Link>
-              <Link to="/trust-safety" className="block hover:text-[var(--primary)]">{t('footer.trustSafety')}</Link>
+              <div className="col-span-2 sm:col-span-1 md:col-span-3 space-y-2 text-xs text-[var(--text)]">
+                <Link to="/privacy" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.privacy')}</Link>
+                <Link to="/terms" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.terms')}</Link>
+                <Link to="/refund-policy" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.refundPolicy')}</Link>
+                <Link to="/fraud-alert" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.fraudAlert')}</Link>
+                <Link to="/trust-safety" className="block py-0.5 hover:text-[var(--primary)]">{t('footer.trustSafety')}</Link>
+              </div>
             </div>
           </div>
 
-          <div className="mt-8 flex flex-col gap-3 border-t border-[var(--border)] pt-6 text-xs text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-8 flex flex-col gap-3 border-t border-[var(--border)] pt-6 pr-12 sm:pr-0 text-xs text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between">
             <p>© 2026 JobzNext (jobznext.com). {t('footer.rights')}</p>
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Link to="/jobs-in-hyderabad" className="hover:text-[var(--primary)]">Jobs in Hyderabad</Link>
               <Link to="/software-jobs-in-vijayawada" className="hover:text-[var(--primary)]">Software in Vijayawada</Link>
               <Link to="/government-jobs-telangana" className="hover:text-[var(--primary)]">TS Govt Jobs</Link>

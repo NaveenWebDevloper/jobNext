@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  ArrowLeft,
   Award,
   Bell,
   Briefcase,
@@ -679,6 +680,7 @@ export function SeekerMessagesPage() {
   const { user, showToast } = useApp();
   const [threads, setThreads] = useState<MessageThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>('');
+  const [mobileShowChat, setMobileShowChat] = useState(false);
   const [filterQ, setFilterQ] = useState('');
   const [msgText, setMsgText] = useState('');
   const [sending, setSending] = useState(false);
@@ -794,7 +796,7 @@ export function SeekerMessagesPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:h-[calc(100vh-11.5rem)] lg:min-h-[520px]">
         {/* Left Sidebar: Chats List */}
-        <Card className="p-3 lg:col-span-4 flex flex-col gap-3 lg:h-full overflow-hidden">
+        <Card className={`p-3 lg:col-span-4 flex-col gap-3 lg:h-full overflow-hidden ${mobileShowChat ? 'hidden lg:flex' : 'flex'}`}>
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
               Conversations ({threads.length})
@@ -829,7 +831,10 @@ export function SeekerMessagesPage() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setActiveThreadId(t.id)}
+                    onClick={() => {
+                      setActiveThreadId(t.id);
+                      setMobileShowChat(true);
+                    }}
                     className={`w-full rounded-xl border p-3 text-left text-xs transition-all cursor-pointer ${
                       isActive
                         ? 'border-[var(--primary)] bg-[var(--primary-soft)]/50 shadow-xs'
@@ -867,7 +872,7 @@ export function SeekerMessagesPage() {
         </Card>
 
         {/* Right Panel: Interactive Chat Window */}
-        <Card className="p-4 lg:col-span-8 flex flex-col justify-between min-h-[520px] lg:h-full overflow-hidden">
+        <Card className={`p-4 lg:col-span-8 flex-col justify-between min-h-[460px] lg:min-h-[520px] lg:h-full overflow-hidden ${mobileShowChat ? 'flex' : 'hidden lg:flex'}`}>
           {!activeThread ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center text-xs text-[var(--muted)]">
               <MessageSquare className="h-8 w-8 text-[var(--muted)]/50" />
@@ -888,7 +893,15 @@ export function SeekerMessagesPage() {
                 <div className="flex flex-col flex-1 min-h-0">
                   {/* Chat Header */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3 mb-3">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setMobileShowChat(false)}
+                        aria-label="Back to conversations"
+                        className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted)] hover:text-[var(--text)] lg:hidden cursor-pointer"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
                       <Avatar
                         initials={extActive.companyLogoInitials || activeMeta.initials}
                         color={extActive.companyLogoColor || activeMeta.color}

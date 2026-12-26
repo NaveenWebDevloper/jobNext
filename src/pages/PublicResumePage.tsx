@@ -62,8 +62,10 @@ export function PublicResumePage() {
           </Button>
         </div>
 
-        <div id="resume-print-sheet" className="overflow-hidden rounded-xl bg-white shadow-lg">
-          <ResumeTemplateRenderer templateId={resume.templateId} data={resume.data} />
+        <div id="resume-print-sheet" className="overflow-x-auto rounded-xl bg-white shadow-lg">
+          <div className="min-w-[680px] sm:min-w-0">
+            <ResumeTemplateRenderer templateId={resume.templateId} data={resume.data} />
+          </div>
         </div>
       </div>
     </div>

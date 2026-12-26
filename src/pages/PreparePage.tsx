@@ -473,7 +473,7 @@ export function PreparePage() {
                       {spokenResult.source === 'gemini' ? 'AI Scored (Gemini)' : 'Mock Offline Score'}
                     </Badge>
                   </div>
-                  <div className="grid grid-cols-3 gap-3 text-xs">
+                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
                     <div>
                       <p className="text-[var(--muted)]">Fluency ({spokenResult.fluency}%)</p>
                       <ProgressBar value={spokenResult.fluency} />
