@@ -675,15 +675,34 @@ test('4. Jobs (Slugs, Expiry, Search Alias), Applications, Interviews & Recruite
   assert.equal(resdex.status, 200);
   const resdexItems = (resdex.data as { items: { id: string }[] }).items || [];
   if (resdexItems.length > 0) {
-    // Admin-verified employer sees candidate phone & email by default
-    const verifiedCand = await api(`/api/v1/recruiter/candidates/${resdexItems[0].id}`, {
+    // Admin-verified employer sees candidate phone, email, enriched fields & job match analysis
+    const verifiedCand = await api(`/api/v1/recruiter/candidates/${resdexItems[0].id}?jobId=${job.id}`, {
       token: empToken,
     });
     assert.equal(verifiedCand.status, 200);
-    const candData = (verifiedCand.data as { candidate: { contactUnlocked: boolean; phone: string; email: string } }).candidate;
+    const verifiedPayload = verifiedCand.data as {
+      candidate: { contactUnlocked: boolean; phone: string; email: string; skillDetails?: unknown[] };
+      companyApplications?: unknown[];
+      teamActivity?: unknown[];
+      matchAnalysis?: { jobId: string; score: number; breakdown: Record<string, number> } | null;
+    };
+    const candData = verifiedPayload.candidate;
     assert.equal(candData.contactUnlocked, true);
     assert.notEqual(candData.phone, 'Hidden by candidate privacy');
     assert.notEqual(candData.email, 'Hidden by candidate privacy');
+    assert.ok(Array.isArray(candData.skillDetails));
+    assert.ok(Array.isArray(verifiedPayload.companyApplications));
+    assert.ok(Array.isArray(verifiedPayload.teamActivity));
+    assert.equal(verifiedPayload.matchAnalysis?.jobId, job.id);
+    assert.equal(typeof verifiedPayload.matchAnalysis?.score, 'number');
+
+    const inviteRes = await api(`/api/v1/recruiter/candidates/${resdexItems[0].id}/invite`, {
+      method: 'POST',
+      token: empToken,
+      body: { jobId: job.id },
+    });
+    assert.equal(inviteRes.status, 200);
+    assert.equal((inviteRes.data as { ok: boolean }).ok, true);
   }
 
   const folder = await api('/api/v1/recruiter/folders', {

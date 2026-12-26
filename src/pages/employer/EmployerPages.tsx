@@ -59,13 +59,12 @@ import {
   paymentsService,
   recruiterService,
   recruitersTeamService,
-  resumesService,
   subscriptionsService,
   type EmployerSubscriptionItem,
   type InterviewRecord,
   type RecruiterFolder,
   type RecruiterTeamMember,
-  type ResdexCandidateFull,
+  type ResdexCandidateProfileResponse,
   type ResdexCandidateSummary,
   type SavedSearchItem,
   type SubscriptionPlanItem,
@@ -76,6 +75,7 @@ import { resizeImageFileToDataUrl } from '../../utils/imageResize';
 import { useApp } from '../../store/AppContext';
 import { NotificationPreferencesCard } from '../../components/NotificationPreferencesCard';
 import { StructuredJobDescription } from '../../components/StructuredJobDescription';
+import { CandidateProfileDrawer } from './CandidateProfileDrawer';
 import { GettingStartedChecklist } from '../../components/tour/GettingStartedChecklist';
 import { InfoTooltip } from '../../components/tour/Tooltip';
 import { useTour } from '../../components/tour/TourProvider';
@@ -85,7 +85,6 @@ import {
   Badge,
   Button,
   Card,
-  Drawer,
   EmptyState,
   Input,
   Modal,
@@ -912,9 +911,8 @@ export function EmployerFindCandidatesPage() {
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
   const [bulkJobId, setBulkJobId] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
-  const [activeCandidate, setActiveCandidate] = useState<ResdexCandidateFull | null>(null);
-  const [activeNote, setActiveNote] = useState('');
-  const [activeFolderIds, setActiveFolderIds] = useState<string[]>([]);
+  const [activeProfileData, setActiveProfileData] = useState<ResdexCandidateProfileResponse | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const runSearch = async (overrideFilters?: Record<string, unknown>, targetPage = 1) => {
     setLoading(true);
@@ -989,14 +987,21 @@ export function EmployerFindCandidatesPage() {
     }
   };
 
-  const openCandidateProfile = async (id: string) => {
+  const openCandidateProfile = async (id: string, jobIdOverride?: string) => {
+    setProfileLoading(true);
     try {
-      const res = await recruiterService.getCandidateProfile(id);
-      setActiveCandidate(res.candidate);
-      setActiveNote(res.note || '');
-      setActiveFolderIds(res.folderIds || []);
+      const targetJobId =
+        jobIdOverride !== undefined
+          ? jobIdOverride || undefined
+          : subTab === 'recommendations' && recJobId
+            ? recJobId
+            : undefined;
+      const res = await recruiterService.getCandidateProfile(id, targetJobId);
+      setActiveProfileData(res);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not load candidate profile', 'danger');
+    } finally {
+      setProfileLoading(false);
     }
   };
 
@@ -1406,7 +1411,39 @@ export function EmployerFindCandidatesPage() {
                           <span className="capitalize">{c.workMode}</span>
                         </>
                       )}
+                      {c.currentSalary > 0 && (
+                        <>
+                          <span>·</span>
+                          <span>Curr: ₹{c.currentSalary.toLocaleString('en-IN')}/mo</span>
+                        </>
+                      )}
                     </div>
+
+                    {/* Preferred Locations, Languages & Readiness */}
+                    {(c.preferredLocations?.length > 0 ||
+                      (c.languages && c.languages.length > 0) ||
+                      c.trade ||
+                      c.hasDrivingLicence) && (
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--muted)]">
+                        {c.trade && (
+                          <span className="rounded bg-[var(--primary-soft)] px-1.5 py-0.5 font-semibold text-[var(--primary)]">
+                            {c.trade}
+                          </span>
+                        )}
+                        {c.preferredLocations?.length > 0 && (
+                          <span className="truncate max-w-[240px]">
+                            Prefers: {c.preferredLocations.slice(0, 2).join(', ')}
+                            {c.preferredLocations.length > 2 ? ` +${c.preferredLocations.length - 2}` : ''}
+                          </span>
+                        )}
+                        {c.languages && c.languages.length > 0 && (
+                          <span>Speaks: {c.languages.slice(0, 2).join(', ')}</span>
+                        )}
+                        {c.hasDrivingLicence && (
+                          <span className="text-emerald-700 dark:text-emerald-400 font-medium">Licence</span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Skill Chips */}
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1488,156 +1525,16 @@ export function EmployerFindCandidatesPage() {
         )
       )}
 
-      <Drawer
-        open={Boolean(activeCandidate)}
-        onClose={() => setActiveCandidate(null)}
-        title={activeCandidate?.name || 'Candidate Profile'}
-      >
-        {activeCandidate && (
-          <div className="space-y-4 text-xs">
-            <div className="flex items-center gap-3 border-b border-[var(--border)] pb-3">
-              <Avatar
-                initials={activeCandidate.avatarInitials || activeCandidate.name.slice(0, 2).toUpperCase()}
-                color={activeCandidate.avatarColor || '#0052CC'}
-                size="lg"
-                src={activeCandidate.photoUrl}
-                alt={activeCandidate.name}
-              />
-              <div>
-                <p className="text-sm font-bold">{activeCandidate.headline || activeCandidate.currentDesignation || 'Job Seeker'}</p>
-                <p className="text-[var(--muted)]">
-                  {activeCandidate.currentDistrict} · {activeCandidate.experienceYears} yrs · {activeCandidate.highestQualification}
-                </p>
-                <p className="text-[11px] text-[var(--muted)] capitalize">
-                  {activeCandidate.workMode} · Notice: {activeCandidate.noticePeriod}
-                  {activeCandidate.expectedSalary > 0 ? ` · Exp: ₹${activeCandidate.expectedSalary.toLocaleString('en-IN')}/mo` : ''}
-                </p>
-              </div>
-            </div>
-            <div className="rounded-xl bg-[var(--surface-muted)] p-3 space-y-1">
-              <p><strong>Phone:</strong> {activeCandidate.phone || 'Hidden'}</p>
-              <p><strong>Email:</strong> {activeCandidate.email || 'Hidden'}</p>
-              {!activeCandidate.contactUnlocked && (
-                <p className="text-[11px] text-[var(--muted)]">
-                  Contact details are masked until your company is Admin-verified and candidate privacy allows sharing.
-                </p>
-              )}
-            </div>
-            {activeCandidate.summary && (
-              <div>
-                <p className="font-bold mb-1">Summary</p>
-                <p className="text-[var(--muted)]">{activeCandidate.summary}</p>
-              </div>
-            )}
-            <div>
-              <p className="font-bold mb-1">Skills</p>
-              <p>{(activeCandidate.skills || []).join(', ') || 'None'}</p>
-            </div>
-            <Button
-              size="sm"
-              className="w-full"
-              onClick={async () => {
-                try {
-                  const thr = await notificationsService.createOrGetThread({
-                    seekerId: activeCandidate.id,
-                    jobId: recJobId || undefined,
-                    jobTitle: 'Direct Recruiter Outreach',
-                  });
-                  navigate(`/employer/messages?threadId=${thr.id}`);
-                } catch (err) {
-                  showToast(err instanceof Error ? err.message : 'Could not start chat', 'danger');
-                }
-              }}
-            >
-              <MessageSquare className="h-3.5 w-3.5" /> Message Candidate
-            </Button>
-            {activeCandidate.resumes?.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="font-bold">Resumes</p>
-                {activeCandidate.resumes.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between rounded-lg border border-[var(--border)] p-2">
-                    <span className="truncate">{r.name}</span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={async () => {
-                        try {
-                          await resumesService.downloadResume(r.id, r.name || 'resume.pdf');
-                        } catch (err) {
-                          showToast(err instanceof Error ? err.message : 'Resume download failed', 'danger');
-                        }
-                      }}
-                    >
-                      Download
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="space-y-2 border-t border-[var(--border)] pt-3">
-              <p className="font-bold">Shortlist Folders</p>
-              <div className="flex flex-wrap gap-1.5">
-                {folders.map((f) => {
-                  const inFolder = activeFolderIds.includes(f.id);
-                  return (
-                    <Button
-                      key={f.id}
-                      size="sm"
-                      variant={inFolder ? 'primary' : 'outline'}
-                      onClick={async () => {
-                        const updated = await recruiterService.toggleCandidateInFolder(f.id, activeCandidate.id);
-                        setFolders((prev) => prev.map((x) => (x.id === f.id ? updated : x)));
-                        setActiveFolderIds((prev) =>
-                          inFolder ? prev.filter((id) => id !== f.id) : [...prev, f.id]
-                        );
-                      }}
-                    >
-                      {f.name}
-                    </Button>
-                  );
-                })}
-              </div>
-              <div className="flex gap-2">
-                <Input
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder="New shortlist folder..."
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    if (!newFolderName.trim()) return;
-                    const created = await recruiterService.createFolder(newFolderName.trim());
-                    setFolders((prev) => [created, ...prev]);
-                    setNewFolderName('');
-                  }}
-                >
-                  Create
-                </Button>
-              </div>
-            </div>
-            <div className="space-y-2 border-t border-[var(--border)] pt-3">
-              <label className="font-bold block">Recruiter Note</label>
-              <textarea
-                rows={3}
-                value={activeNote}
-                onChange={(e) => setActiveNote(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border)] p-2.5"
-              />
-              <Button
-                size="sm"
-                onClick={async () => {
-                  await recruiterService.saveNote(activeCandidate.id, activeNote);
-                  showToast('Recruiter note saved!', 'success');
-                }}
-              >
-                Save Note
-              </Button>
-            </div>
-          </div>
-        )}
-      </Drawer>
+      <CandidateProfileDrawer
+        profileData={activeProfileData}
+        loading={profileLoading}
+        onClose={() => setActiveProfileData(null)}
+        folders={folders}
+        setFolders={setFolders}
+        employerJobs={employerJobs}
+        selectedJobId={subTab === 'recommendations' ? recJobId : undefined}
+        onRefreshForJob={openCandidateProfile}
+      />
     </div>
   );
 }

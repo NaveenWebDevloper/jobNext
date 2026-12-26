@@ -7,6 +7,7 @@ import { InterviewModel } from '../interviews/interview.model';
 import { JobModel } from '../jobs/job.model';
 import { emailTemplates } from '../notifications/emailTemplates';
 import { notificationService } from '../notifications/notification.service';
+import { CandidateDocumentModel } from '../users/candidateDocument.model';
 import { UserModel } from '../users/user.model';
 import { buildBooleanMatcher } from './booleanParser';
 import {
@@ -106,6 +107,19 @@ function sanitizeCandidateSummary(u: Record<string, unknown>, companyVerified: b
 
   const eduList = Array.isArray(p.educationList) ? (p.educationList as Record<string, unknown>[]) : [];
   const topEdu = eduList[0];
+  const rawSkills = Array.isArray(p.skills) ? p.skills : [];
+  const skillDetails = rawSkills
+    .map((s) => {
+      if (typeof s === 'string') return { name: s };
+      const obj = s as Record<string, unknown>;
+      return {
+        name: String(obj.name || ''),
+        level: obj.level ? String(obj.level) : undefined,
+        category: obj.category ? String(obj.category) : undefined,
+        years: typeof obj.years === 'number' ? obj.years : undefined,
+      };
+    })
+    .filter((s) => s.name);
 
   return {
     id: String(u.id),
@@ -118,27 +132,50 @@ function sanitizeCandidateSummary(u: Record<string, unknown>, companyVerified: b
     currentCompany: String(prof.currentCompany || ''),
     employmentStatus: String(prof.employmentStatus || (p.seekerCategory === 'fresher' ? 'fresher' : 'employed')),
     jobSearchStatus: String(jp.jobSearchStatus || 'actively_looking'),
+    seekerCategory: String(p.seekerCategory || ''),
+    trade: String(p.trade || jp.trade || ''),
     experienceYears: Number(p.experienceYears || 0),
     currentDistrict: String(pi.currentCity || p.currentDistrict || 'Hyderabad'),
+    mandal: String(p.mandal || ''),
     preferredLocations: (jp.preferredLocations as string[]) || (p.preferredDistricts as string[]) || [],
+    preferredRoles: Array.isArray(jp.preferredRoles) ? jp.preferredRoles.map(String) : [],
+    preferredSectors: Array.isArray(p.preferredSectors) ? p.preferredSectors.map(String) : [],
+    preferredShift: String(jp.preferredShift || ''),
+    willingToRelocate: Boolean(jp.willingToRelocate),
     currentSalary: Number(prof.currentSalary || 0),
     expectedSalary: Number(jp.expectedSalary || prof.expectedSalary || p.expectedSalaryMin || 0),
+    expectedSalaryMin: Number(p.expectedSalaryMin || jp.expectedSalary || 0),
+    expectedSalaryMax: Number(p.expectedSalaryMax || jp.expectedSalary || prof.expectedSalary || 0),
+    salaryPeriod: String(jp.salaryPeriod || 'monthly'),
     noticePeriod: String(p.noticePeriod || 'Immediate'),
     highestQualification: topEdu
       ? `${topEdu.degree || topEdu.qualification}${topEdu.specialization ? ` ${topEdu.specialization}` : ''}`
       : String(p.qualification || 'Degree'),
-    skills: Array.isArray(p.skills)
-      ? p.skills.map((s) => (typeof s === 'string' ? s : String((s as Record<string, unknown>).name || '')))
-      : [],
+    skills: skillDetails.map((s) => s.name),
+    skillDetails,
+    languages: Array.isArray(p.languages) ? p.languages.map(String) : [],
     workMode: String(jp.workMode || 'onsite'),
     industry: String(prof.industry || ''),
+    hasDrivingLicence: Boolean(p.hasDrivingLicence ?? jp.hasDrivingLicence),
+    vehicleAvailable: Boolean(jp.vehicleAvailable),
+    returningAfterBreak: Boolean(p.returningAfterBreak),
+    emailVerified: Boolean(u.emailVerified),
+    certificationsCount: Array.isArray(p.certificationsList)
+      ? p.certificationsList.length
+      : Array.isArray(p.certifications)
+        ? p.certifications.length
+        : 0,
     completenessPercent: completeness.percent,
     hasResume: resumes.length > 0 && showResume,
     updatedAt: String(p.updatedAt || u.createdAt || ''),
   };
 }
 
-function sanitizeCandidateFull(u: Record<string, unknown>, companyVerified: boolean) {
+function sanitizeCandidateFull(
+  u: Record<string, unknown>,
+  companyVerified: boolean,
+  sharedDocs: Record<string, unknown>[] = []
+) {
   const summary = sanitizeCandidateSummary(u, companyVerified);
   const p = (u.profile as Record<string, unknown>) || {};
   const prof = (p.professionalInfo as Record<string, unknown>) || {};
@@ -148,14 +185,47 @@ function sanitizeCandidateFull(u: Record<string, unknown>, companyVerified: bool
   const canSeePhone = companyVerified && ps.showPhone !== false && pi.hidePhone !== true;
   const canSeeEmail = companyVerified && ps.showEmail !== false && pi.hideEmail !== true;
   const canSeeResume = companyVerified && ps.showResume !== false;
+  const canSeeDocs = companyVerified && ps.allowDocumentSharing !== false;
+
+  const rawResumes = canSeeResume && Array.isArray(u.resumes) ? (u.resumes as Record<string, unknown>[]) : [];
+  const defaultResume =
+    rawResumes.find((r) => r.isDefault && r.data) || rawResumes.find((r) => r.data) || null;
+  const rawResumeData =
+    defaultResume && typeof defaultResume.data === 'object'
+      ? (defaultResume.data as Record<string, unknown>)
+      : null;
+
+  const sanitizedResumeData = rawResumeData
+    ? {
+        ...rawResumeData,
+        phone: canSeePhone ? String(rawResumeData.phone || u.phone || '') : 'Hidden by candidate privacy',
+        email: canSeeEmail ? String(rawResumeData.email || u.email || '') : 'Hidden by candidate privacy',
+      }
+    : undefined;
+
+  const resumes = rawResumes.map((r) => ({
+    id: String(r.id || ''),
+    name: String(r.name || 'Resume'),
+    sizeKb: typeof r.sizeKb === 'number' ? r.sizeKb : undefined,
+    uploadedAt: r.uploadedAt ? String(r.uploadedAt) : undefined,
+    templateId: r.templateId ? String(r.templateId) : undefined,
+    isDefault: Boolean(r.isDefault),
+    hasBuilderData: Boolean(r.data),
+  }));
 
   return {
     ...summary,
     state: String(pi.state || 'TS'),
+    memberSince: String(u.createdAt || ''),
     summary: String(prof.summary || ''),
     functionalArea: String(prof.functionalArea || ''),
     employmentType: String(prof.employmentType || 'full-time'),
-    languages: (p.languages as string[]) || [],
+    badges: Array.isArray(p.badges) ? p.badges.map(String) : [],
+    socialLinks: {
+      linkedinUrl: rawResumeData?.linkedinUrl ? String(rawResumeData.linkedinUrl) : undefined,
+      githubUrl: rawResumeData?.githubUrl ? String(rawResumeData.githubUrl) : undefined,
+      portfolioUrl: rawResumeData?.portfolioUrl ? String(rawResumeData.portfolioUrl) : undefined,
+    },
     phone: canSeePhone ? String(u.phone || 'Not provided') : 'Hidden by candidate privacy',
     email: canSeeEmail ? String(u.email || '') : 'Hidden by candidate privacy',
     contactUnlocked: canSeePhone || canSeeEmail,
@@ -164,7 +234,21 @@ function sanitizeCandidateFull(u: Record<string, unknown>, companyVerified: bool
     projects: Array.isArray(p.projects) ? p.projects : [],
     certificationsList: Array.isArray(p.certificationsList) ? p.certificationsList : [],
     achievements: Array.isArray(p.achievements) ? p.achievements : [],
-    resumes: canSeeResume && Array.isArray(u.resumes) ? u.resumes : [],
+    resumes,
+    defaultResumeTemplateId: defaultResume?.templateId ? String(defaultResume.templateId) : undefined,
+    defaultResumeData: sanitizedResumeData,
+    sharedDocuments: canSeeDocs
+      ? sharedDocs.map((d) => ({
+          id: String(d.id || ''),
+          name: String(d.name || ''),
+          category: String(d.category || 'other'),
+          mimeType: String(d.mimeType || ''),
+          sizeKb: Number(d.sizeKb || 0),
+          verificationStatus: String(d.verificationStatus || 'unverified'),
+          expiryDate: d.expiryDate ? String(d.expiryDate) : undefined,
+          uploadedAt: String(d.uploadedAt || ''),
+        }))
+      : [],
   };
 }
 
@@ -505,7 +589,12 @@ export const recruiterService = {
     };
   },
 
-  async getCandidateFullProfile(candidateId: string, recruiterUserId: string, companyId?: string) {
+  async getCandidateFullProfile(
+    candidateId: string,
+    recruiterUserId: string,
+    companyId?: string,
+    jobId?: string
+  ) {
     const user = await UserModel.findOne({ id: candidateId, role: 'jobseeker', blocked: false }).lean();
     if (!user) throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
 
@@ -550,17 +639,149 @@ export const recruiterService = {
       });
     }
 
-    const [noteDoc, folders] = await Promise.all([
+    const [noteDoc, folders, companyApps, recentLogs, sharedDocs, matchJob] = await Promise.all([
       companyId ? RecruiterNoteModel.findOne({ companyId, candidateId }).lean() : null,
       companyId ? RecruiterFolderModel.find({ companyId, candidateIds: candidateId }).lean() : [],
+      companyId
+        ? ApplicationModel.find({ companyId, seekerId: candidateId })
+            .select('id jobId jobTitle stage status appliedAt')
+            .sort({ appliedAt: -1 })
+            .lean()
+        : [],
+      companyId
+        ? CandidateViewLogModel.find({
+            companyId,
+            candidateId,
+            action: { $in: ['profile_view', 'resume_download', 'shortlist', 'contact', 'job_invite'] },
+          })
+            .select('action jobId recruiterUserId viewedAt')
+            .sort({ viewedAt: -1 })
+            .limit(8)
+            .lean()
+        : [],
+      verified
+        ? CandidateDocumentModel.find({
+            userId: candidateId,
+            category: { $ne: 'resume' },
+            sharedWithApplied: true,
+          })
+            .select('id name category mimeType sizeKb verificationStatus expiryDate uploadedAt')
+            .sort({ uploadedAt: -1 })
+            .lean()
+        : [],
+      jobId && companyId ? JobModel.findOne({ id: jobId, companyId }).lean() : null,
     ]);
 
+    const actorIds = Array.from(
+      new Set(
+        [
+          noteDoc ? String((noteDoc as Record<string, unknown>).recruiterUserId || '') : '',
+          ...recentLogs.map((l) => String((l as Record<string, unknown>).recruiterUserId || '')),
+        ].filter(Boolean)
+      )
+    );
+    const actors = actorIds.length
+      ? await UserModel.find({ id: { $in: actorIds } }).select('id name').lean()
+      : [];
+    const actorNameMap = new Map(
+      actors.map((a) => [String((a as Record<string, unknown>).id), String((a as Record<string, unknown>).name || 'Recruiter')])
+    );
+
+    const matchAnalysis = matchJob
+      ? {
+          jobId: String((matchJob as Record<string, unknown>).id),
+          jobTitle: String((matchJob as Record<string, unknown>).title || ''),
+          ...computeCandidateJobMatch(u, matchJob as Record<string, unknown>),
+        }
+      : null;
+
+    const noteObj = noteDoc as Record<string, unknown> | null;
     return {
-      candidate: sanitizeCandidateFull(u, verified),
-      note: noteDoc ? String((noteDoc as Record<string, unknown>).note || '') : '',
+      candidate: sanitizeCandidateFull(u, verified, sharedDocs as Record<string, unknown>[]),
+      note: noteObj ? String(noteObj.note || '') : '',
+      noteMeta: noteObj
+        ? {
+            updatedAt: String(noteObj.updatedAt || ''),
+            updatedByName: actorNameMap.get(String(noteObj.recruiterUserId || '')) || 'Recruiter',
+          }
+        : null,
       folderIds: folders.map((f) => String((f as Record<string, unknown>).id)),
       companyVerified: verified,
+      companyApplications: companyApps.map((a) => {
+        const app = a as Record<string, unknown>;
+        return {
+          id: String(app.id || ''),
+          jobId: String(app.jobId || ''),
+          jobTitle: String(app.jobTitle || ''),
+          stage: String(app.stage || app.status || 'applied'),
+          appliedAt: String(app.appliedAt || ''),
+        };
+      }),
+      teamActivity: recentLogs.map((l) => {
+        const log = l as Record<string, unknown>;
+        return {
+          action: String(log.action || 'profile_view'),
+          jobId: log.jobId ? String(log.jobId) : undefined,
+          actorName: actorNameMap.get(String(log.recruiterUserId || '')) || 'Recruiter',
+          viewedAt: String(log.viewedAt || ''),
+        };
+      }),
+      matchAnalysis,
     };
+  },
+
+  async inviteCandidateToJob(
+    candidateId: string,
+    jobId: string,
+    companyId: string,
+    recruiterUserId: string
+  ) {
+    if (!jobId) throw new AppError('jobId is required', 400, 'VALIDATION_ERROR');
+    const [job, candidate, compMeta] = await Promise.all([
+      JobModel.findOne({ id: jobId, companyId }).lean(),
+      UserModel.findOne({ id: candidateId, role: 'jobseeker', blocked: false }).lean(),
+      getCompanyMeta(companyId),
+    ]);
+    if (!job) throw new AppError('Job not found for your company', 404, 'JOB_NOT_FOUND');
+    if (!candidate) throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
+
+    const j = job as Record<string, unknown>;
+    const cand = candidate as Record<string, unknown>;
+    const jobTitle = String(j.title || 'Open Position');
+    const compName = compMeta.name || String(j.companyName || 'An employer');
+    const jobLink = `/jobs/${String(j.slug || j.id)}`;
+
+    await CandidateViewLogModel.create({
+      id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      companyId,
+      companyName: compName,
+      sector: compMeta.sector,
+      recruiterUserId,
+      candidateId,
+      action: 'job_invite',
+      jobId: String(j.id),
+      viewedAt: new Date().toISOString(),
+    });
+
+    await notificationService.notifyUsers({
+      userIds: [candidateId],
+      eventKey: 'profile.viewed',
+      category: 'jobAlerts',
+      type: 'job',
+      title: `${compName} invited you to apply: ${jobTitle}`,
+      body: `A recruiter at ${compName} reviewed your profile and invited you to apply for ${jobTitle} in ${String(j.district || 'AP/TS')}.`,
+      link: jobLink,
+      dedupeKey: `job_invite_${companyId}_${candidateId}_${String(j.id)}`,
+      dedupeWindowMs: 7 * 24 * 60 * 60 * 1000,
+      emailDedupeWindowMs: 7 * 24 * 60 * 60 * 1000,
+      email: emailTemplates.profileActivity(
+        String(cand.name || 'Candidate'),
+        compName,
+        `invited you to apply for ${jobTitle}`
+      ),
+    });
+
+    return { ok: true, jobId: String(j.id), jobTitle };
   },
 
   async getJobRecommendations(jobId: string, companyId?: string, recruiterUserId?: string) {

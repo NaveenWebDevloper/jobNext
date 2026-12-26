@@ -68,6 +68,7 @@ const CandidateViewLogSchema = new Schema(
         'shortlist',
         'search_appearance',
         'interest_shared',
+        'job_invite',
       ],
       default: 'profile_view',
     },

@@ -66,11 +66,35 @@ recruiterRouter.get(
   requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const companyId = await getRecruiterCompanyId(req);
+    const jobId = typeof req.query.jobId === 'string' && req.query.jobId ? req.query.jobId : undefined;
     res.json(
       await recruiterService.getCandidateFullProfile(
         String(req.params.id),
         req.auth!.userId,
-        companyId
+        companyId,
+        jobId
+      )
+    );
+  })
+);
+
+recruiterRouter.post(
+  '/candidates/:id/invite',
+  requireAuth,
+  requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireRecruiterPermission('canSearchCandidates'),
+  asyncHandler(async (req, res) => {
+    const companyId = await getRecruiterCompanyId(req);
+    if (!companyId) {
+      res.status(400).json({ error: 'Company context required' });
+      return;
+    }
+    res.json(
+      await recruiterService.inviteCandidateToJob(
+        String(req.params.id),
+        String(req.body?.jobId || ''),
+        companyId,
+        req.auth!.userId
       )
     );
   })

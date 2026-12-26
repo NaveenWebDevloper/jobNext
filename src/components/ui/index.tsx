@@ -251,17 +251,24 @@ export function Drawer({
   open,
   onClose,
   title,
+  size = 'md',
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  size?: 'md' | 'lg' | 'xl';
   children: React.ReactNode;
 }) {
   if (!open) return null;
+  const maxWidth = {
+    md: 'max-w-lg',
+    lg: 'max-w-2xl',
+    xl: 'max-w-3xl',
+  }[size];
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`flex h-full w-full ${maxWidth} flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl`}>
         <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <h3 className="text-lg font-bold text-[var(--text)]">{title}</h3>
           <button

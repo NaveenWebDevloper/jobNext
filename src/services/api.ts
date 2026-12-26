@@ -1351,6 +1351,13 @@ export const candidateService = {
   },
 };
 
+export interface ResdexSkillDetail {
+  name: string;
+  level?: string;
+  category?: string;
+  years?: number;
+}
+
 export interface ResdexCandidateSummary {
   id: string;
   name: string;
@@ -1362,16 +1369,33 @@ export interface ResdexCandidateSummary {
   currentCompany: string;
   employmentStatus: string;
   jobSearchStatus: string;
+  seekerCategory?: string;
+  trade?: string;
   experienceYears: number;
   currentDistrict: string;
+  mandal?: string;
   preferredLocations: string[];
+  preferredRoles?: string[];
+  preferredSectors?: string[];
+  preferredShift?: string;
+  willingToRelocate?: boolean;
   currentSalary: number;
   expectedSalary: number;
+  expectedSalaryMin?: number;
+  expectedSalaryMax?: number;
+  salaryPeriod?: string;
   noticePeriod: string;
   highestQualification: string;
   skills: string[];
+  skillDetails?: ResdexSkillDetail[];
+  languages?: string[];
   workMode: string;
   industry: string;
+  hasDrivingLicence?: boolean;
+  vehicleAvailable?: boolean;
+  returningAfterBreak?: boolean;
+  emailVerified?: boolean;
+  certificationsCount?: number;
   completenessPercent: number;
   hasResume: boolean;
   updatedAt: string;
@@ -1380,12 +1404,47 @@ export interface ResdexCandidateSummary {
   matchReasons?: string[];
 }
 
+export interface ResdexCandidateProfileResponse {
+  candidate: ResdexCandidateFull;
+  note: string;
+  noteMeta?: { updatedAt: string; updatedByName: string } | null;
+  folderIds: string[];
+  companyVerified: boolean;
+  companyApplications?: {
+    id: string;
+    jobId: string;
+    jobTitle: string;
+    stage: string;
+    appliedAt: string;
+  }[];
+  teamActivity?: {
+    action: string;
+    jobId?: string;
+    actorName: string;
+    viewedAt: string;
+  }[];
+  matchAnalysis?: {
+    jobId: string;
+    jobTitle: string;
+    score: number;
+    breakdown: Record<string, number>;
+    reasons: string[];
+  } | null;
+}
+
 export interface ResdexCandidateFull extends ResdexCandidateSummary {
   state: string;
+  memberSince?: string;
   summary: string;
   functionalArea: string;
   employmentType: string;
   languages: string[];
+  badges?: string[];
+  socialLinks?: {
+    linkedinUrl?: string;
+    githubUrl?: string;
+    portfolioUrl?: string;
+  };
   phone: string;
   email: string;
   contactUnlocked: boolean;
@@ -1394,7 +1453,27 @@ export interface ResdexCandidateFull extends ResdexCandidateSummary {
   projects: Record<string, unknown>[];
   certificationsList: Record<string, unknown>[];
   achievements: Record<string, unknown>[];
-  resumes: { id: string; name: string; sizeKb?: number; uploadedAt?: string }[];
+  resumes: {
+    id: string;
+    name: string;
+    sizeKb?: number;
+    uploadedAt?: string;
+    templateId?: string;
+    isDefault?: boolean;
+    hasBuilderData?: boolean;
+  }[];
+  defaultResumeTemplateId?: string;
+  defaultResumeData?: import('../types').ResumeBuilderData;
+  sharedDocuments?: {
+    id: string;
+    name: string;
+    category: string;
+    mimeType: string;
+    sizeKb: number;
+    verificationStatus: string;
+    expiryDate?: string;
+    uploadedAt: string;
+  }[];
 }
 
 export interface RecruiterFolder {
@@ -1472,13 +1551,19 @@ export const recruiterService = {
     });
   },
 
-  async getCandidateProfile(id: string): Promise<{
-    candidate: ResdexCandidateFull;
-    note: string;
-    folderIds: string[];
-    companyVerified: boolean;
-  }> {
-    return apiRequest(`/recruiter/candidates/${id}`);
+  async getCandidateProfile(id: string, jobId?: string): Promise<ResdexCandidateProfileResponse> {
+    const qs = jobId ? `?jobId=${encodeURIComponent(jobId)}` : '';
+    return apiRequest(`/recruiter/candidates/${id}${qs}`);
+  },
+
+  async inviteCandidateToJob(
+    candidateId: string,
+    jobId: string
+  ): Promise<{ ok: boolean; jobId: string; jobTitle: string }> {
+    return apiRequest(`/recruiter/candidates/${candidateId}/invite`, {
+      method: 'POST',
+      body: JSON.stringify({ jobId }),
+    });
   },
 
   async getJobRecommendations(jobId: string): Promise<{
