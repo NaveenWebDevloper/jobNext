@@ -227,10 +227,10 @@ export function EmployerOnboardingPage() {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:px-6">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <BrandLogo size="sm" />
-            <Badge tone="warning">Employer Onboarding</Badge>
+            <Badge tone="warning" className="hidden sm:inline-flex">Employer Onboarding</Badge>
           </div>
           <div className="flex items-center gap-2">
             <NotificationBell />

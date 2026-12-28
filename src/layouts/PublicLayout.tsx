@@ -88,8 +88,8 @@ export function PublicLayout() {
 
       {/* Sticky White Header matching reference screenshots */}
       <header className="no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm shadow-[0_1px_4px_rgba(15,23,42,0.05)]">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-2 px-2.5 sm:gap-4 sm:px-4">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-6">
+        <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-2 px-2.5 sm:gap-3 sm:px-4">
+          <div className="flex items-center gap-1.5 sm:gap-4 xl:gap-5 shrink-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -99,7 +99,7 @@ export function PublicLayout() {
               <Menu className="h-5 w-5" />
             </button>
             <BrandLogo />
-            <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-[var(--text)]">
+            <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-[13px] xl:text-sm font-medium text-[var(--text)] shrink-0">
               <NavLink
                 to="/jobs"
                 className={({ isActive }) =>
@@ -156,10 +156,17 @@ export function PublicLayout() {
           </div>
 
           {/* Compact Pill Search Bar + Actions */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <Link
+              to="/jobs"
+              aria-label="Search jobs"
+              className="hidden lg:inline-flex xl:hidden h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--primary)] shrink-0"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </Link>
             <form
               onSubmit={handleHeaderSearch}
-              className="hidden xl:flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] pl-4 pr-1 py-1 focus-within:border-[var(--primary)]"
+              className="hidden xl:flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] pl-3.5 pr-1 py-1 focus-within:border-[var(--primary)]"
             >
               <input
                 type="text"
@@ -167,12 +174,12 @@ export function PublicLayout() {
                 onChange={(e) => setHeaderQuery(e.target.value)}
                 placeholder={t('nav.searchPlaceholder')}
                 aria-label="Quick search jobs"
-                className="w-44 bg-transparent text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none"
+                className="w-36 2xl:w-48 bg-transparent text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none"
               />
               <button
                 type="submit"
                 aria-label="Submit quick job search"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] cursor-pointer"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] cursor-pointer shrink-0"
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
@@ -227,7 +234,7 @@ export function PublicLayout() {
                   </Link>
                   <Link
                     to="/for-employers"
-                    className="hidden md:inline-block pl-1 text-xs font-semibold text-[var(--text)] hover:text-[var(--primary)] whitespace-nowrap"
+                    className="hidden xl:inline-block pl-1 text-xs font-semibold text-[var(--text)] hover:text-[var(--primary)] whitespace-nowrap"
                   >
                     {t('nav.forEmployers')}
                   </Link>

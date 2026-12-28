@@ -21,7 +21,7 @@ export function TourLauncherButton({ tourId }: { tourId: ProductTourDef['id'] })
         className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--muted)] hover:border-[var(--primary)] hover:text-[var(--primary)] cursor-pointer"
       >
         <HelpCircle className="h-3.5 w-3.5" />
-        <span className="hidden md:inline">{lang === 'te' ? 'గైడ్' : 'Guide'}</span>
+        <span className="hidden 2xl:inline">{lang === 'te' ? 'గైడ్' : 'Guide'}</span>
       </button>
 
       {open && (

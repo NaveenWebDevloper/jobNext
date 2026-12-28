@@ -62,7 +62,7 @@ export function SeekerDashboardLayout() {
         <div className="flex h-16 w-full items-center justify-between gap-2 sm:gap-4">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <BrandLogo />
-            <Link to="/jobs" className="hidden sm:inline-block text-xs font-semibold text-[var(--primary)] hover:underline">
+            <Link to="/jobs" className="hidden md:inline-block text-xs font-semibold text-[var(--primary)] hover:underline whitespace-nowrap">
               Browse Jobs →
             </Link>
           </div>
@@ -184,7 +184,7 @@ export function EmployerLayout() {
         <div className="flex h-16 w-full items-center justify-between gap-2 sm:gap-4">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <BrandLogo />
-            <span className="hidden sm:inline-block text-xs font-semibold text-[var(--muted)]">Employer Portal</span>
+            <span className="hidden md:inline-block text-xs font-semibold text-[var(--muted)] whitespace-nowrap">Employer Portal</span>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <Link to="/employer/post-job" data-tour="emp-post-job">

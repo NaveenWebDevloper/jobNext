@@ -85,25 +85,25 @@ export function AdminLayout() {
     <div className="min-h-screen w-full bg-[var(--bg)] text-[var(--text)] flex flex-col">
       {/* Full-width top bar */}
       <header className="no-print sticky top-0 z-30 w-full border-b border-slate-800 bg-slate-900 text-white px-4 lg:px-6">
-        <div className="flex h-14 w-full items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex h-14 w-full items-center justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={toggleSidebar}
               aria-label="Toggle sidebar"
-              className="hidden lg:inline-flex items-center justify-center rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 cursor-pointer"
+              className="hidden lg:inline-flex items-center justify-center rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 cursor-pointer shrink-0"
             >
               {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </button>
-            <Link to="/admin" className="font-bold text-sm tracking-tight text-white whitespace-nowrap">
+            <Link to="/admin" className="truncate font-bold text-sm tracking-tight text-white whitespace-nowrap">
               JobzNext <span className="text-[#FF8A00]">Admin Console</span>
             </Link>
-            <span className="hidden sm:inline-block rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-slate-300 border border-slate-700">
+            <span className="hidden lg:inline-block rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-slate-300 border border-slate-700 shrink-0">
               {subRole.replace('_', ' ')}
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="relative hidden md:block">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -116,12 +116,12 @@ export function AdminLayout() {
                   }
                 }}
                 placeholder="Search users, jobs, IDs..."
-                className="w-72 rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-[#0088FF] focus:outline-none"
+                className="w-44 lg:w-64 xl:w-72 rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-[#0088FF] focus:outline-none"
               />
             </div>
             <Link
               to="/"
-              className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
+              className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800 whitespace-nowrap"
             >
               Public Site <ExternalLink className="h-3 w-3" />
             </Link>

@@ -69,14 +69,16 @@ export function SectorTile({
   return (
     <Link
       to={`/jobs?sector=${sector.id}`}
-      className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 transition-all hover:border-[var(--primary)] hover:shadow-sm"
+      className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)]/85 bg-[var(--surface)] p-3.5 shadow-[var(--shadow-card)] ring-1 ring-inset ring-white/60 dark:ring-white/[0.04] transition-all duration-250 ease-out hover:-translate-y-0.5 hover:border-[var(--primary)]/45 hover:shadow-[var(--shadow-card-hover)]"
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${sector.colorClass}`}>
+        <div
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl shadow-xs transition-transform duration-300 ease-out group-hover:scale-105 ${sector.colorClass}`}
+        >
           <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-[var(--text)] group-hover:text-[var(--primary)]">
+          <p className="truncate text-sm font-semibold text-[var(--text)] transition-colors group-hover:text-[var(--primary)]">
             {lang === 'te' ? sector.nameTe : sector.nameEn}
           </p>
           <p className="text-xs text-[var(--muted)] tabular-nums">
@@ -84,7 +86,7 @@ export function SectorTile({
           </p>
         </div>
       </div>
-      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--primary)]" />
+      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted)] transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
     </Link>
   );
 }
@@ -101,10 +103,14 @@ export function StatCard({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="rounded-3xl border border-[var(--border)]/85 bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] ring-1 ring-inset ring-white/60 dark:ring-white/[0.04] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover)]">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--muted)]">{label}</span>
-        {icon && <span className="text-[var(--primary)]">{icon}</span>}
+        {icon && (
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]">
+            {icon}
+          </span>
+        )}
       </div>
       <p className="mt-2 text-2xl font-bold text-[var(--text)] tabular-nums">{value}</p>
       {subtext && <p className="mt-1 text-xs text-[var(--muted)]">{subtext}</p>}
@@ -118,14 +124,53 @@ export function CompanyCard({ company }: { company: Company }) {
   const websiteHost = hasWebsite
     ? company.website!.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/.*$/, '')
     : '';
+  const brandColor = company.logoColor || '#0052CC';
 
   const cardInner = (
-    <div className="group flex h-full w-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-[var(--primary)]/50 hover:shadow-md">
-      <div>
+    <div className="group relative flex h-full w-full flex-col justify-between overflow-hidden rounded-3xl border border-[var(--border)]/85 bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] ring-1 ring-inset ring-white/65 dark:ring-white/[0.04] transition-all duration-300 ease-out hover:-translate-y-1.5 hover:border-[var(--primary)]/35 hover:shadow-[var(--shadow-card-hover)]">
+      {/* Subtle Brand Ambient Glow */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-75 transition-opacity duration-300 group-hover:opacity-100"
+        style={{
+          background: `radial-gradient(ellipse 85% 90% at 50% 0%, ${brandColor}22, transparent 72%)`,
+        }}
+      />
+      <div
+        className="pointer-events-none absolute inset-x-6 top-0 h-[2.5px] rounded-b-full opacity-80"
+        style={{ backgroundColor: brandColor }}
+      />
+
+      {/* Top Status Pill */}
+      <div className="relative z-10 flex items-center justify-end min-h-[20px]">
+        {company.isFeatured ? (
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-xs"
+            style={{ backgroundColor: brandColor }}
+          >
+            Partner
+          </span>
+        ) : company.verified ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+            <ShieldCheck className="h-3 w-3" /> Verified
+          </span>
+        ) : null}
+      </div>
+
+      <div className="relative z-10 mt-1">
         <div className="flex flex-col items-center text-center">
-          <Avatar initials={company.logoInitials} color={company.logoColor} size="lg" src={company.logoUrl} alt={company.name} shape="logo" />
-          <div className="mt-3 w-full rounded-xl bg-[var(--surface-muted)] px-3 py-2.5">
-            <p className="truncate text-sm font-bold text-[var(--text)] group-hover:text-[var(--primary)]">
+          {/* Floating Logo Pedestal */}
+          <div className="rounded-2xl bg-white p-1 shadow-[0_8px_22px_rgba(15,23,42,0.09)] ring-1 ring-black/5 transition-transform duration-300 ease-out group-hover:scale-105 group-hover:-translate-y-0.5">
+            <Avatar
+              initials={company.logoInitials}
+              color={brandColor}
+              size="lg"
+              src={company.logoUrl}
+              alt={company.name}
+              shape="logo"
+            />
+          </div>
+          <div className="mt-3.5 w-full rounded-2xl border border-[var(--border)]/65 bg-[var(--surface-muted)]/75 px-3.5 py-2.5 backdrop-blur-xs">
+            <p className="truncate text-sm font-bold text-[var(--text)] transition-colors group-hover:text-[var(--primary)]">
               {company.name}
             </p>
             <p className="mt-1 flex items-center justify-center gap-1.5 text-xs text-[var(--muted)] tabular-nums">
@@ -140,15 +185,24 @@ export function CompanyCard({ company }: { company: Company }) {
           {company.tagline || `${company.district}, ${company.state} · ${company.verified ? 'Verified Employer' : 'Verification pending'}`}
         </p>
         {websiteHost && (
-          <p className="mt-1 truncate text-center text-[11px] font-medium text-[var(--primary)]">
+          <p className="mt-1.5 truncate text-center text-[11px] font-semibold text-[var(--primary)]">
             {websiteHost}
           </p>
         )}
       </div>
-      <div className="mt-4 flex justify-center">
-        <Button variant="soft" size="sm" className="gap-1.5">
+
+      <div className="relative z-10 mt-4 flex justify-center">
+        <Button
+          variant="soft"
+          size="sm"
+          className="w-full justify-center gap-1.5 group-hover:bg-[var(--primary)] group-hover:text-white group-hover:border-transparent group-hover:shadow-[0_8px_18px_-4px_rgba(0,82,204,0.34)]"
+        >
           <span>{hasWebsite ? 'Visit Website' : t('sections.viewJobs')}</span>
-          {hasWebsite && <ExternalLink className="h-3 w-3" />}
+          {hasWebsite ? (
+            <ExternalLink className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+          )}
         </Button>
       </div>
     </div>
@@ -160,7 +214,7 @@ export function CompanyCard({ company }: { company: Company }) {
         href={company.website}
         target="_blank"
         rel="noopener noreferrer"
-        className="block w-[82vw] max-w-[260px] shrink-0"
+        className="block w-[82vw] max-w-[268px] shrink-0"
         aria-label={`Visit ${company.name} website`}
       >
         {cardInner}
@@ -171,7 +225,7 @@ export function CompanyCard({ company }: { company: Company }) {
   return (
     <Link
       to={`/companies/${company.id}`}
-      className="block w-[82vw] max-w-[260px] shrink-0"
+      className="block w-[82vw] max-w-[268px] shrink-0"
       aria-label={`View ${company.name} profile and jobs`}
     >
       {cardInner}
@@ -217,7 +271,7 @@ export function JobCard({
 
   return (
     <article
-      className={`flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-[var(--primary)]/50 hover:shadow-md ${
+      className={`group flex flex-col justify-between rounded-3xl border border-[var(--border)]/85 bg-[var(--surface)] p-4.5 shadow-[var(--shadow-card)] ring-1 ring-inset ring-white/60 dark:ring-white/[0.04] transition-all duration-300 ease-out hover:-translate-y-1 hover:border-[var(--primary)]/45 hover:shadow-[var(--shadow-card-hover)] ${
         compact ? 'w-[82vw] max-w-[300px] shrink-0' : 'w-full'
       }`}
     >

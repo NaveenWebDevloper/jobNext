@@ -15,19 +15,24 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const base =
-    'inline-flex items-center justify-center gap-2 font-semibold rounded-full transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer';
+    'inline-flex items-center justify-center gap-2 font-semibold rounded-full transition-all duration-200 ease-out hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed cursor-pointer';
   const sizes = {
     sm: 'px-3.5 py-1.5 text-xs min-h-[34px]',
     md: 'px-5 py-2.5 text-sm min-h-[40px]',
     lg: 'px-6 py-3 text-base min-h-[46px]',
   }[size];
   const variants = {
-    primary: 'bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] shadow-xs',
-    secondary: 'bg-gradient-to-r from-[#FF7A00] via-[#FF5500] to-[#E03500] text-white hover:brightness-95 shadow-xs',
-    outline: 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)] hover:text-[var(--primary)]',
-    ghost: 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]',
-    danger: 'bg-[var(--danger)] text-white hover:brightness-95',
-    soft: 'bg-[var(--primary-soft)] text-[var(--primary)] hover:brightness-95',
+    primary:
+      'bg-gradient-to-b from-[#0A66EE] to-[#0048BA] text-white shadow-[var(--shadow-btn-primary)] hover:brightness-105 hover:shadow-[var(--shadow-btn-primary-hover)]',
+    secondary:
+      'bg-gradient-to-r from-[#FF7A00] via-[#FF5500] to-[#E03500] text-white shadow-[var(--shadow-btn-secondary)] hover:brightness-105 hover:shadow-[var(--shadow-btn-secondary-hover)]',
+    outline:
+      'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[0_1px_2px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.2)] hover:border-[var(--primary)]/50 hover:bg-[var(--primary-soft)]/35 hover:text-[var(--primary)] hover:shadow-[0_6px_16px_-6px_rgba(0,82,204,0.22)]',
+    ghost: 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)]/90',
+    danger:
+      'bg-gradient-to-b from-[#EF4444] to-[#DC2626] text-white shadow-[0_2px_8px_rgba(220,38,38,0.24),inset_0_1px_0_rgba(255,255,255,0.2)] hover:brightness-105 hover:shadow-[0_8px_18px_-4px_rgba(220,38,38,0.38)]',
+    soft:
+      'border border-[var(--primary)]/12 bg-[var(--primary-soft)] text-[var(--primary)] shadow-[0_1px_2px_rgba(0,82,204,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-none hover:bg-[var(--primary)] hover:text-white hover:border-transparent hover:shadow-[0_6px_16px_-4px_rgba(0,82,204,0.32)]',
   }[variant];
 
   return (
@@ -101,7 +106,7 @@ export function Card({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] ${className}`}
+      className={`rounded-3xl border border-[var(--border)]/85 bg-[var(--surface)] shadow-[var(--shadow-card)] ring-1 ring-inset ring-white/60 dark:ring-white/[0.04] transition-all duration-300 ease-out ${className}`}
       {...props}
     >
       {children}
@@ -149,10 +154,10 @@ export function Chip({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--primary)] ${
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ease-out hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--primary)] ${
         active
-          ? 'border-[var(--text)] bg-[var(--text)] text-[var(--surface)]'
-          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)] hover:text-[var(--primary)]'
+          ? 'border-[var(--text)] bg-[var(--text)] text-[var(--surface)] shadow-[0_4px_12px_-2px_rgba(15,23,42,0.22)]'
+          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[var(--primary)]/50 hover:text-[var(--primary)] hover:shadow-sm'
       }`}
     >
       {icon}

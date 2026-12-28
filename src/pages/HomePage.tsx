@@ -522,7 +522,7 @@ export function HomePage() {
               data-hero-search
               data-tour="hero-search"
               onSubmit={handleHeroSearch}
-              className="mx-auto mt-7 flex max-w-3xl flex-col gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:flex-row sm:items-center sm:rounded-full"
+              className="mx-auto mt-7 flex max-w-3xl flex-col gap-2 rounded-3xl border border-[var(--border)]/90 bg-[var(--surface)]/95 p-2 shadow-[0_14px_40px_-10px_rgba(15,23,42,0.12)] ring-1 ring-inset ring-white/70 dark:ring-white/5 backdrop-blur-sm transition-shadow duration-300 focus-within:border-[var(--primary)]/50 focus-within:shadow-[0_18px_44px_-10px_rgba(0,82,204,0.2)] sm:flex-row sm:items-center sm:rounded-full"
             >
               <div data-hero-search-part className="flex flex-1 items-center gap-2 px-3 py-1.5">
                 <Search className="h-4 w-4 shrink-0 text-[var(--muted)]" />
@@ -627,17 +627,17 @@ export function HomePage() {
                   <PublicMotionItem key={qa.to} index={index}>
                     <Link
                       to={qa.to}
-                      className="group flex max-w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-[var(--primary)] hover:shadow-sm"
+                      className="group flex max-w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)]/85 bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow-card)] ring-1 ring-inset ring-white/60 dark:ring-white/[0.04] transition-all duration-250 ease-out hover:-translate-y-0.5 hover:border-[var(--primary)]/45 hover:shadow-[var(--shadow-card-hover)]"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${qa.bg}`}>
+                        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-xs transition-transform duration-300 group-hover:scale-110 ${qa.bg}`}>
                           <Icon className="h-4 w-4" />
                         </div>
-                        <span className="text-xs font-bold text-[var(--text)] group-hover:text-[var(--primary)] sm:whitespace-nowrap sm:text-[13px]">
+                        <span className="text-xs font-bold text-[var(--text)] transition-colors group-hover:text-[var(--primary)] sm:whitespace-nowrap sm:text-[13px]">
                           {qa.label}
                         </span>
                       </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted)] transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
                     </Link>
                   </PublicMotionItem>
                 );
@@ -807,11 +807,11 @@ export function HomePage() {
                 <Link
                   key={dist.id}
                   to={`/jobs?district=${encodeURIComponent(dist.nameEn)}`}
-                  className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                  className="group inline-flex items-center gap-2 rounded-full border border-[var(--border)]/85 bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--text)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--primary)]/50 hover:text-[var(--primary)] hover:shadow-md"
                 >
                   <span>{lang === 'te' ? dist.nameTe : dist.nameEn}</span>
-                  <span className="text-[11px] font-semibold text-[var(--muted)] tabular-nums">
-                    ({districtCounts[dist.nameEn] ?? 0})
+                  <span className="rounded-full bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--muted)] tabular-nums transition-colors group-hover:bg-[var(--primary-soft)] group-hover:text-[var(--primary)]">
+                    {districtCounts[dist.nameEn] ?? 0}
                   </span>
                 </Link>
               ))}
@@ -836,7 +836,7 @@ export function HomePage() {
               </div>
               <Carousel ariaLabel="Walk-ins and campus drives">
                 {walkIns.slice(0, 8).map((w) => (
-                  <Card key={w.id} className="w-[82vw] max-w-[290px] shrink-0 p-4 flex flex-col justify-between">
+                  <Card key={w.id} className="w-[82vw] max-w-[290px] shrink-0 p-5 flex flex-col justify-between hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--primary)]/35">
                     <div>
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <Badge tone={w.type === 'campus-drive' ? 'info' : 'warning'}>
@@ -953,7 +953,7 @@ export function HomePage() {
               </div>
               <Carousel ariaLabel="Daily quizzes">
                 {quizzes.map((q) => (
-                  <Card key={q.id} className="w-[290px] shrink-0 p-5 flex flex-col justify-between">
+                  <Card key={q.id} className="w-[290px] shrink-0 p-5 flex flex-col justify-between hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--primary)]/35">
                     <div>
                       <h3 className="text-base font-bold text-[var(--text)]">
                         {lang === 'te' ? q.titleTe : q.title}
@@ -1009,7 +1009,7 @@ export function HomePage() {
 
                 <div className="lg:col-span-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {filteredRoles.slice(0, 4).map((role) => (
-                    <Card key={role.id} className="p-4 flex flex-col justify-between">
+                    <Card key={role.id} className="p-5 flex flex-col justify-between hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--primary)]/35">
                       <div>
                         <p className="text-base font-bold text-[var(--text)]">
                           {lang === 'te' ? role.titleTe : role.title}
@@ -1108,7 +1108,7 @@ export function HomePage() {
               </h3>
               <Carousel ariaLabel="Contests and sessions">
                 {contestsSessions.map((cs) => (
-                  <Card key={cs.id} className="w-[82vw] max-w-[300px] shrink-0 p-4 flex flex-col justify-between">
+                  <Card key={cs.id} className="w-[82vw] max-w-[300px] shrink-0 p-5 flex flex-col justify-between hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--primary)]/35">
                     <div>
                       <div className="flex items-center justify-between text-xs">
                         <Badge tone={cs.kind === 'contest' ? 'primary' : 'info'}>
@@ -1199,7 +1199,7 @@ export function HomePage() {
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {filteredBlogs.map((b) => (
-                <Card key={b.id} className="p-5 flex flex-col justify-between">
+                <Card key={b.id} className="p-5 flex flex-col justify-between hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--primary)]/35">
                   <div>
                     <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
                       <BookOpen className="h-3.5 w-3.5 text-[var(--primary)]" />
