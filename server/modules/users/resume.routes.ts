@@ -372,11 +372,13 @@ resumeRouter.get(
             .lean();
 
           if (!alreadyUnlocked) {
+            const nowIso = new Date().toISOString();
             const claimedSub = await EmployerSubscriptionModel.findOneAndUpdate(
               {
                 companyId,
                 status: 'active',
                 creditsRemaining: { $gt: 0 },
+                $or: [{ endsAt: { $exists: false } }, { endsAt: { $gt: nowIso } }],
               },
               { $inc: { creditsRemaining: -1 } },
               { sort: { createdAt: -1 }, new: true }
@@ -490,18 +492,23 @@ resumeRouter.delete(
       id: resumeId,
       userId: req.auth!.userId,
     }).lean();
-    if (!doc) throw new AppError('Resume not found', 404, 'RESUME_NOT_FOUND');
 
-    const d = doc as Record<string, unknown>;
-    await fileStorage.deleteFile({
-      storageProvider: d.storageProvider as string | undefined,
-      storageKey: d.storageKey as string | undefined,
-    });
+    if (doc) {
+      const d = doc as Record<string, unknown>;
+      await fileStorage.deleteFile({
+        storageProvider: d.storageProvider as string | undefined,
+        storageKey: d.storageKey as string | undefined,
+      });
+    }
 
-    await UserModel.updateOne(
+    const userUpdate = await UserModel.updateOne(
       { id: req.auth!.userId },
-      { $pull: { resumes: { id: resumeId } } }
+      { $pull: { resumes: { $or: [{ id: resumeId }, { documentId: resumeId }] } } }
     );
+
+    if (!doc && userUpdate.modifiedCount === 0) {
+      throw new AppError('Resume not found', 404, 'RESUME_NOT_FOUND');
+    }
 
     res.json({ ok: true });
   })

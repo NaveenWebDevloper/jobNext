@@ -36,8 +36,9 @@ const ContestSessionSchema = new Schema(
     recordingAvailable: { type: Boolean, default: false },
     prizeOrBadge: { type: String },
     participantsCount: { type: Number, default: 0 },
+    registeredUserIds: { type: [String], default: [] },
     registered: { type: Boolean, default: false },
-    active: { type: Boolean, default: true },
+    active: { type: Boolean, default: true, index: true },
   },
   baseSchemaOptions
 );

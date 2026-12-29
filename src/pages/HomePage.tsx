@@ -45,7 +45,7 @@ import {
   contentService,
   jobsService,
 } from '../services/api';
-import { computeJobMatch, computeProfileCompleteness } from '../utils/domainLogic';
+import { computeJobMatch, computeProfileCompleteness, findNearestDistrict } from '../utils/domainLogic';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { Avatar, Badge, Button, Card, Chip, ProgressBar, Skeleton } from '../components/ui';
@@ -260,10 +260,10 @@ export function HomePage() {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const { latitude } = pos.coords;
-        const guessDistrict = latitude < 17 ? 'NTR (Vijayawada)' : 'Hyderabad';
-        showToast(`Showing jobs near ${guessDistrict}`, 'success');
-        navigate(`/jobs?district=${encodeURIComponent(guessDistrict)}`);
+        const { latitude, longitude } = pos.coords;
+        const nearest = findNearestDistrict(latitude, longitude);
+        showToast(`Showing jobs near ${nearest.district}`, 'success');
+        navigate(`/jobs?district=${encodeURIComponent(nearest.district)}`);
       },
       () => {
         showToast('Location permission unavailable — showing Hyderabad jobs.', 'info');

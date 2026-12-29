@@ -42,6 +42,7 @@ const InterviewSchema = new Schema(
 InterviewSchema.index({ seekerId: 1, scheduledAt: 1 });
 InterviewSchema.index({ companyId: 1, scheduledAt: 1 });
 InterviewSchema.index({ status: 1, scheduledAt: 1 });
+InterviewSchema.index({ recruiterId: 1, scheduledAt: 1 });
 
 export const InterviewModel =
   mongoose.models.Interview || mongoose.model('Interview', InterviewSchema);

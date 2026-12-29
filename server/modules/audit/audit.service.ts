@@ -32,10 +32,12 @@ export const auditService = {
   }) {
     const query: Record<string, unknown> = {};
     if (params.actorEmail) {
-      query.actorEmail = { $regex: params.actorEmail, $options: 'i' };
+      const escaped = params.actorEmail.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.actorEmail = { $regex: escaped, $options: 'i' };
     }
     if (params.action) {
-      query.action = { $regex: params.action, $options: 'i' };
+      const escaped = params.action.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.action = { $regex: escaped, $options: 'i' };
     }
     if (params.targetType && params.targetType !== 'all') {
       query.targetType = params.targetType;

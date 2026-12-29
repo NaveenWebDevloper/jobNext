@@ -7,8 +7,8 @@ const MAX_CACHE_ENTRIES = 250;
 const store = new Map<string, CacheEntry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
 
-function evictIfNeeded() {
-  if (store.size < MAX_CACHE_ENTRIES) return;
+function evictIfNeeded(incomingKey: string) {
+  if (store.has(incomingKey) || store.size < MAX_CACHE_ENTRIES) return;
   const oldestKey = store.keys().next().value;
   if (oldestKey !== undefined) {
     store.delete(oldestKey);
@@ -30,7 +30,7 @@ export const ttlCache = {
 
     const promise = loader()
       .then((value) => {
-        evictIfNeeded();
+        evictIfNeeded(key);
         store.set(key, { value, expiresAt: Date.now() + ttlMs });
         return value;
       })
@@ -46,6 +46,11 @@ export const ttlCache = {
     for (const key of Array.from(store.keys())) {
       if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {
         store.delete(key);
+      }
+    }
+    for (const key of Array.from(inFlight.keys())) {
+      if (key === keyOrPrefix || key.startsWith(keyOrPrefix)) {
+        inFlight.delete(key);
       }
     }
   },

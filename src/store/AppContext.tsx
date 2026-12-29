@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { Socket } from 'socket.io-client';
 import type {
   AdminSubRole,
   FeatureFlags,
@@ -56,7 +56,7 @@ interface AppContextValue {
   requestBrowserPermission: () => Promise<BrowserNotifPermission>;
   showToast: (title: string, tone?: ToastItem['tone'], options?: ShowToastOptions) => void;
   dismissToast: (id: string) => void;
-  refreshSession: () => Promise<void>;
+  refreshSession: (opts?: { silent?: boolean }) => Promise<void>;
   refreshNotifications: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -120,6 +120,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const userRef = useRef<User | null>(null);
   const soundEnabledRef = useRef<boolean>(soundEnabled);
   const lastNotifPollAtRef = useRef<number>(0);
+  const hasBootstrappedSessionRef = useRef<boolean>(false);
 
   useEffect(() => {
     userRef.current = user;
@@ -235,8 +236,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [announceNewNotifications]
   );
 
-  const refreshSession = useCallback(async () => {
-    setAuthLoading(true);
+  const refreshSession = useCallback(async (opts?: { silent?: boolean }) => {
+    const isInitialLoad = !hasBootstrappedSessionRef.current;
+    const shouldShowLoader = opts?.silent === false || (isInitialLoad && opts?.silent !== true);
+    if (shouldShowLoader) {
+      setAuthLoading(true);
+    }
     try {
       const [{ user: u, impersonatingFrom: imp }, pub] = await Promise.all([
         authService.getCurrentSession(),
@@ -261,50 +266,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         seenNotifIdsRef.current = new Set();
         bootstrappedForUserRef.current = null;
       }
+      hasBootstrappedSessionRef.current = true;
     } catch (err) {
       console.error('[AppContext] Failed to refresh session:', err);
-      setUser(null);
-      setImpersonatingFrom(null);
-      setNotifications([]);
+      if (isInitialLoad) {
+        setUser(null);
+        setImpersonatingFrom(null);
+        setNotifications([]);
+      }
     } finally {
-      setAuthLoading(false);
+      if (shouldShowLoader) {
+        setAuthLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    refreshSession();
+    refreshSession({ silent: false });
   }, [refreshSession]);
 
-  // Real-time Socket.IO listener (stateful Node only) + visibility-aware polling fallback (Vercel serverless)
+  // Real-time Socket.IO listener (stateful Node only, lazy-loaded) + visibility-aware polling fallback (Vercel serverless)
   useEffect(() => {
     if (!user?.id) return;
     const uid = user.id;
-    let socket: ReturnType<typeof io> | null = null;
+    let disposed = false;
+    let socket: Socket | null = null;
+    let socketConnected = false;
 
     if (realtimeSocketEnabled) {
       const token = getAuthToken();
-      socket = io({
-        path: '/socket.io',
-        auth: { token },
-        transports: ['websocket', 'polling'],
-        reconnectionAttempts: 2,
-        autoConnect: true,
-      });
-
-      socket.on('notification:new', () => {
-        void refreshNotifications(uid);
-      });
-      socket.on('message:new', (payload) => {
-        window.dispatchEvent(new CustomEvent('jobznext:message', { detail: payload }));
-        void refreshNotifications(uid);
-      });
-      socket.on('connect_error', () => {
-        socket?.disconnect();
-      });
+      void import('socket.io-client')
+        .then(({ io }) => {
+          if (disposed) return;
+          socket = io({
+            path: '/socket.io',
+            auth: { token },
+            transports: ['websocket', 'polling'],
+            reconnectionAttempts: 2,
+            autoConnect: true,
+          });
+          socket.on('connect', () => {
+            socketConnected = true;
+          });
+          socket.on('disconnect', () => {
+            socketConnected = false;
+          });
+          socket.on('notification:new', () => {
+            void refreshNotifications(uid);
+          });
+          socket.on('message:new', (payload) => {
+            window.dispatchEvent(new CustomEvent('jobznext:message', { detail: payload }));
+            void refreshNotifications(uid);
+          });
+        })
+        .catch(() => {
+          // ignore lazy socket client load errors
+        });
     }
 
     const interval = setInterval(() => {
       if (
+        !socketConnected &&
         document.visibilityState === 'visible' &&
         (typeof navigator === 'undefined' || navigator.onLine !== false)
       ) {
@@ -322,6 +344,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener('visibilitychange', onVisibilityOrFocus);
 
     return () => {
+      disposed = true;
       socket?.disconnect();
       clearInterval(interval);
       window.removeEventListener('focus', onVisibilityOrFocus);
@@ -405,7 +428,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const demoLogin = async (role: UserRole, subRole?: AdminSubRole) => {
+  const toggleDarkMode = useCallback(() => setDarkMode((d) => !d), []);
+  const toggleLiteMode = useCallback(() => setLiteMode((l) => !l), []);
+  const refreshNotificationsStable = useCallback(() => refreshNotifications(), [refreshNotifications]);
+
+  const demoLogin = useCallback(async (role: UserRole, subRole?: AdminSubRole) => {
     const logged = await authService.demoLogin(role, subRole);
     setUser(logged);
     userRef.current = logged;
@@ -416,9 +443,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     bootstrappedForUserRef.current = logged.id;
     showToast(`Signed in as ${logged.name}`, 'success');
     return logged;
-  };
+  }, [showToast]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await authService.logout();
     setUser(null);
     userRef.current = null;
@@ -427,49 +454,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     seenNotifIdsRef.current = new Set();
     bootstrappedForUserRef.current = null;
     showToast('Signed out', 'info');
-  };
+  }, [showToast]);
 
-  const exitImpersonation = async () => {
+  const exitImpersonation = useCallback(async () => {
     const admin = await authService.exitImpersonation();
     setUser(admin);
     userRef.current = admin;
     setImpersonatingFrom(null);
     showToast('Returned to Admin console', 'info');
-  };
+  }, [showToast]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+
+  const contextValue = useMemo(
+    () => ({
+      user,
+      impersonatingFrom,
+      authLoading,
+      darkMode,
+      liteMode,
+      soundEnabled,
+      browserNotifPermission,
+      featureFlags,
+      notifications,
+      unreadCount,
+      toasts,
+      toggleDarkMode,
+      toggleLiteMode,
+      toggleSoundEnabled,
+      requestBrowserPermission,
+      showToast,
+      dismissToast,
+      refreshSession,
+      refreshNotifications: refreshNotificationsStable,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      updateNotificationPreferences,
+      demoLogin,
+      logout,
+      exitImpersonation,
+    }),
+    [
+      user,
+      impersonatingFrom,
+      authLoading,
+      darkMode,
+      liteMode,
+      soundEnabled,
+      browserNotifPermission,
+      featureFlags,
+      notifications,
+      unreadCount,
+      toasts,
+      toggleDarkMode,
+      toggleLiteMode,
+      toggleSoundEnabled,
+      requestBrowserPermission,
+      showToast,
+      dismissToast,
+      refreshSession,
+      refreshNotificationsStable,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      updateNotificationPreferences,
+      demoLogin,
+      logout,
+      exitImpersonation,
+    ]
+  );
 
   return (
-    <AppContext.Provider
-      value={{
-        user,
-        impersonatingFrom,
-        authLoading,
-        darkMode,
-        liteMode,
-        soundEnabled,
-        browserNotifPermission,
-        featureFlags,
-        notifications,
-        unreadCount,
-        toasts,
-        toggleDarkMode: () => setDarkMode((d) => !d),
-        toggleLiteMode: () => setLiteMode((l) => !l),
-        toggleSoundEnabled,
-        requestBrowserPermission,
-        showToast,
-        dismissToast,
-        refreshSession,
-        refreshNotifications: () => refreshNotifications(),
-        markNotificationRead,
-        markAllNotificationsRead,
-        deleteNotification,
-        updateNotificationPreferences,
-        demoLogin,
-        logout,
-        exitImpersonation,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

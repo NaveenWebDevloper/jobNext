@@ -38,6 +38,7 @@ const ApplicationSchema = new Schema(
 ApplicationSchema.index({ jobId: 1, seekerId: 1 }, { unique: true });
 ApplicationSchema.index({ seekerId: 1, appliedAt: -1 });
 ApplicationSchema.index({ companyId: 1, appliedAt: -1 });
+ApplicationSchema.index({ companyId: 1, jobId: 1, appliedAt: -1 });
 ApplicationSchema.index({ companyId: 1, status: 1, appliedAt: -1 });
 ApplicationSchema.index({ jobId: 1, status: 1, appliedAt: -1 });
 ApplicationSchema.index({ appliedAt: -1 });

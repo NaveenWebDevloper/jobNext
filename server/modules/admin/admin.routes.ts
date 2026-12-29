@@ -250,7 +250,8 @@ adminRouter.get(
       query.userId = String(req.query.userId);
     }
     if (req.query.q) {
-      query.name = { $regex: String(req.query.q), $options: 'i' };
+      const escapedQ = String(req.query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.name = { $regex: escapedQ, $options: 'i' };
     }
 
     const page = Math.max(1, Number(req.query.page || 1));

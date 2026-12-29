@@ -167,14 +167,16 @@ async function issueTokensForUser(
     role: u.role as UserRole,
     adminSubRole: u.adminSubRole as AdminSubRole | undefined,
     email: String(u.email || ''),
+    issuedAtMs: Date.now(),
     ...(meta?.impersonatedBy ? { impersonatedBy: meta.impersonatedBy } : {}),
   };
   const token = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
   const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
+  const refreshTokenId = `rt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   await RefreshTokenModel.create({
-    id: `rt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: refreshTokenId,
     userId: String(u.id),
     tokenHash,
     device: meta?.device || 'Web Browser',
@@ -182,7 +184,7 @@ async function issueTokensForUser(
     expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
   });
 
-  return { token, refreshToken };
+  return { token, refreshToken, refreshTokenId };
 }
 
 export const authService = {
@@ -276,7 +278,7 @@ export const authService = {
       language: 'en',
       lastLoginAt: now,
       createdAt: now,
-      consents: {
+      consent: {
         termsAcceptedAt: now,
         privacyAcceptedAt: now,
         marketingOptIn: input.marketingOptIn ?? true,
@@ -353,11 +355,12 @@ export const authService = {
 
     const valid = await bcrypt.compare(password, hash);
     if (!valid) {
-      const attempts = Number(u.failedLoginAttempts || 0) + 1;
-      const lockUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : undefined;
+      const lockExpired = Boolean(u.lockUntil && new Date(u.lockUntil as string | Date) <= new Date());
+      const attempts = (lockExpired ? 0 : Number(u.failedLoginAttempts || 0)) + 1;
+      const lockUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
       await UserModel.updateOne(
         { id: u.id },
-        { $set: { failedLoginAttempts: attempts, ...(lockUntil ? { lockUntil } : {}) } }
+        { $set: { failedLoginAttempts: attempts, lockUntil } }
       );
       if (lockUntil) {
         await notificationService.notifyUsers({
@@ -510,7 +513,7 @@ export const authService = {
         language: 'en',
         lastLoginAt: now,
         createdAt: now,
-        consents: {
+        consent: {
           termsAcceptedAt: now,
           privacyAcceptedAt: now,
           marketingOptIn: true,
@@ -587,11 +590,15 @@ export const authService = {
 
   async resetPassword(rawToken: string, newPassword: string) {
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-    const record = await PasswordResetTokenModel.findOne({
-      tokenHash,
-      used: false,
-      expiresAt: { $gt: new Date() },
-    });
+    const record = await PasswordResetTokenModel.findOneAndUpdate(
+      {
+        tokenHash,
+        used: false,
+        expiresAt: { $gt: new Date() },
+      },
+      { $set: { used: true } },
+      { new: true }
+    );
 
     if (!record) {
       throw new AppError(
@@ -601,27 +608,32 @@ export const authService = {
       );
     }
 
+    const now = new Date();
     const passwordHash = await bcrypt.hash(newPassword, 12);
-    const updatedUser = await UserModel.findOneAndUpdate(
-      { id: record.userId },
-      {
-        $set: {
-          passwordHash,
-          failedLoginAttempts: 0,
-          lockUntil: null,
-          passwordChangedAt: new Date(),
-          sessions: [],
+    const [updatedUser] = await Promise.all([
+      UserModel.findOneAndUpdate(
+        { id: record.userId },
+        {
+          $set: {
+            passwordHash,
+            failedLoginAttempts: 0,
+            lockUntil: null,
+            passwordChangedAt: now,
+            tokensRevokedAt: now,
+            sessions: [],
+          },
         },
-      },
-      { new: true }
-    ).lean();
+        { new: true }
+      ).lean(),
+      RefreshTokenModel.updateMany(
+        { userId: record.userId, revokedAt: null },
+        { $set: { revokedAt: now } }
+      ),
+    ]);
 
     if (!updatedUser) {
       throw new AppError('Associated user account not found.', 404, 'USER_NOT_FOUND');
     }
-
-    record.used = true;
-    await record.save();
 
     const u = updatedUser as Record<string, unknown>;
     eventBus.emitAudit({
@@ -718,8 +730,8 @@ export const authService = {
     const otpMode = (settings.otpMode as string) || 'mock';
     const normalizedPhone = phone.replace(/\s+/g, '');
 
-    if (otpMode === 'mock' && otp === '123456') {
-      // allowed in mock demo mode
+    if (otpMode === 'mock' && env.NODE_ENV !== 'production' && otp === '123456') {
+      // allowed only in non-production mock demo mode
     } else {
       const codeHash = crypto.createHash('sha256').update(otp.trim()).digest('hex');
       const otpDoc = await OtpCodeModel.findOne({
@@ -728,13 +740,18 @@ export const authService = {
         usedAt: null,
         expiresAt: { $gt: new Date() },
       });
+      if (otpDoc && Number(otpDoc.attempts || 0) >= 5) {
+        throw new AppError('Too many invalid OTP attempts. Request a new OTP.', 429, 'OTP_LOCKED');
+      }
       if (!otpDoc || otpDoc.codeHash !== codeHash) {
         if (otpDoc) {
           otpDoc.attempts = (otpDoc.attempts || 0) + 1;
           await otpDoc.save();
         }
         throw new AppError(
-          otpMode === 'mock' ? 'Invalid OTP. Use demo code 123456.' : 'Invalid or expired OTP.',
+          otpMode === 'mock' && env.NODE_ENV !== 'production'
+            ? 'Invalid OTP. Use demo code 123456.'
+            : 'Invalid or expired OTP.',
           400,
           'INVALID_OTP'
         );
@@ -772,7 +789,7 @@ export const authService = {
         language: 'en',
         lastLoginAt: now,
         createdAt: now,
-        consents: {
+        consent: {
           termsAcceptedAt: now,
           privacyAcceptedAt: now,
           marketingOptIn: true,
@@ -805,21 +822,27 @@ export const authService = {
     }
 
     const tokenHash = crypto.createHash('sha256').update(rawRefreshToken).digest('hex');
-    const existing = await RefreshTokenModel.findOne({ tokenHash });
-    if (!existing) {
-      throw new AppError('Refresh token not recognized', 401, 'REFRESH_TOKEN_NOT_FOUND');
-    }
+    const now = new Date();
+    const claimed = await RefreshTokenModel.findOneAndUpdate(
+      { tokenHash, revokedAt: null, expiresAt: { $gt: now } },
+      { $set: { revokedAt: now } },
+      { new: false }
+    );
 
-    // Reuse detection: if already revoked, revoke all active refresh tokens for this user
-    if (existing.revokedAt) {
-      await RefreshTokenModel.updateMany(
-        { userId: existing.userId, revokedAt: null },
-        { $set: { revokedAt: new Date() } }
-      );
-      throw new AppError('Refresh token reuse detected. Please log in again.', 401, 'REFRESH_TOKEN_REVOKED');
-    }
-
-    if (new Date(existing.expiresAt) <= new Date()) {
+    if (!claimed) {
+      const existing = await RefreshTokenModel.findOne({ tokenHash }).lean();
+      if (!existing) {
+        throw new AppError('Refresh token not recognized', 401, 'REFRESH_TOKEN_NOT_FOUND');
+      }
+      const ex = existing as Record<string, unknown>;
+      // Reuse detection: if already revoked, revoke all active refresh tokens for this user
+      if (ex.revokedAt) {
+        await RefreshTokenModel.updateMany(
+          { userId: String(ex.userId), revokedAt: null },
+          { $set: { revokedAt: now } }
+        );
+        throw new AppError('Refresh token reuse detected. Please log in again.', 401, 'REFRESH_TOKEN_REVOKED');
+      }
       throw new AppError('Refresh token has expired', 401, 'REFRESH_TOKEN_EXPIRED');
     }
 
@@ -828,16 +851,18 @@ export const authService = {
     const u = await attachCompanyStatus(stripInternal(user as Record<string, unknown>));
     if (u.blocked) throw new AppError('Account is blocked', 403, 'USER_BLOCKED');
 
-    const newTokens = await issueTokensForUser(u, {
+    const { token, refreshToken, refreshTokenId } = await issueTokensForUser(u, {
       device: meta?.device,
       ip: meta?.ip,
       impersonatedBy: payload.impersonatedBy,
     });
 
-    existing.revokedAt = new Date();
-    await existing.save();
+    await RefreshTokenModel.updateOne(
+      { id: claimed.id },
+      { $set: { replacedById: refreshTokenId } }
+    );
 
-    return { user: u, ...newTokens };
+    return { user: u, token, refreshToken };
   },
 
   async revokeRefreshToken(rawRefreshToken?: string) {
@@ -850,12 +875,13 @@ export const authService = {
   },
 
   async logoutAllSessions(userId: string) {
+    const now = new Date();
     await Promise.all([
       RefreshTokenModel.updateMany(
         { userId, revokedAt: null },
-        { $set: { revokedAt: new Date() } }
+        { $set: { revokedAt: now } }
       ),
-      UserModel.updateOne({ id: userId }, { $set: { sessions: [] } }),
+      UserModel.updateOne({ id: userId }, { $set: { sessions: [], tokensRevokedAt: now } }),
     ]);
     await notificationService.notifyUsers({
       userIds: [userId],
@@ -914,7 +940,14 @@ export const authService = {
       usedAt: null,
       expiresAt: { $gt: new Date() },
     });
+    if (otpDoc && Number(otpDoc.attempts || 0) >= 5) {
+      throw new AppError('Too many invalid verification attempts. Request a new code.', 429, 'OTP_LOCKED');
+    }
     if (!otpDoc || otpDoc.codeHash !== codeHash) {
+      if (otpDoc) {
+        otpDoc.attempts = (otpDoc.attempts || 0) + 1;
+        await otpDoc.save();
+      }
       throw new AppError('Invalid or expired verification code.', 400, 'INVALID_OTP');
     }
     otpDoc.usedAt = new Date();
@@ -948,12 +981,27 @@ export const authService = {
     if (u.blocked) {
       throw new AppError('Admin account is suspended', 403, 'USER_BLOCKED');
     }
+    if (u.lockUntil && new Date(u.lockUntil as string | Date) > new Date()) {
+      throw new AppError('Too many failed admin login attempts. Try again in 15 minutes.', 429, 'ACCOUNT_LOCKED');
+    }
 
     const hash = u.passwordHash as string | undefined;
-    const valid = hash ? await bcrypt.compare(password, hash) : password === 'admin123';
+    const valid = Boolean(hash) && (await bcrypt.compare(password, hash!));
     if (!valid) {
+      const lockExpired = Boolean(u.lockUntil && new Date(u.lockUntil as string | Date) <= new Date());
+      const attempts = (lockExpired ? 0 : Number(u.failedLoginAttempts || 0)) + 1;
+      const lockUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      await UserModel.updateOne(
+        { id: u.id },
+        { $set: { failedLoginAttempts: attempts, lockUntil } }
+      );
       throw new AppError('Invalid admin credentials', 401, 'INVALID_CREDENTIALS');
     }
+
+    await UserModel.updateOne(
+      { id: u.id },
+      { $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: new Date().toISOString() } }
+    );
 
     const clean = stripInternal(u);
     const { token, refreshToken } = await issueTokensForUser(clean);
@@ -974,7 +1022,11 @@ export const authService = {
   async impersonate(adminAuth: AuthTokenPayload, targetUserId: string) {
     const target = await UserModel.findOne({ id: targetUserId }).lean();
     if (!target) throw new AppError('Target user not found', 404, 'USER_NOT_FOUND');
-    const u = await attachCompanyStatus(stripInternal(target as Record<string, unknown>));
+    const targetObj = target as Record<string, unknown>;
+    if (targetObj.role === 'admin' && targetObj.adminSubRole === 'super_admin') {
+      throw new AppError('Cannot impersonate another super_admin account', 403, 'FORBIDDEN');
+    }
+    const u = await attachCompanyStatus(stripInternal(targetObj));
 
     const { token, refreshToken } = await issueTokensForUser(u, {
       impersonatedBy: adminAuth.userId,

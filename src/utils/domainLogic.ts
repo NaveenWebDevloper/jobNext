@@ -86,16 +86,21 @@ export function computeJobMatch(
   job: Pick<Job, 'skills' | 'district' | 'sector'>,
   profile?: Pick<SeekerProfile, 'skills' | 'preferredDistricts' | 'preferredSectors'>
 ): { score: number; matchedSkills: number; totalSkills: number } {
-  const totalSkills = job.skills.length;
+  const jobSkills = Array.isArray(job?.skills) ? job.skills : [];
+  const totalSkills = jobSkills.length;
   if (!profile || totalSkills === 0) {
     return { score: 65, matchedSkills: 0, totalSkills };
   }
-  const userSkillSet = new Set(profile.skills.map((s) => s.name.toLowerCase()));
-  const matchedSkills = job.skills.filter((s) => userSkillSet.has(s.toLowerCase())).length;
+  const profSkills = Array.isArray(profile.skills) ? profile.skills : [];
+  const prefDistricts = Array.isArray(profile.preferredDistricts) ? profile.preferredDistricts : [];
+  const prefSectors = Array.isArray(profile.preferredSectors) ? profile.preferredSectors : [];
+
+  const userSkillSet = new Set(profSkills.map((s) => String(s?.name || '').trim().toLowerCase()).filter(Boolean));
+  const matchedSkills = jobSkills.filter((s) => userSkillSet.has(String(s || '').trim().toLowerCase())).length;
   const skillRatio = matchedSkills / totalSkills;
   let score = Math.round(45 + skillRatio * 40);
-  if (profile.preferredDistricts.includes(job.district)) score += 8;
-  if (profile.preferredSectors.includes(job.sector)) score += 7;
+  if (prefDistricts.includes(job.district)) score += 8;
+  if (prefSectors.includes(job.sector)) score += 7;
   return {
     score: Math.min(99, Math.max(40, score)),
     matchedSkills,
@@ -226,13 +231,13 @@ export const TRANSLITERATION_MAP: Record<string, string> = {
 };
 
 export function normalizeSearchTerm(raw: string): string {
-  const trimmed = raw.trim();
+  let result = raw.trim();
   for (const [te, en] of Object.entries(TRANSLITERATION_MAP)) {
-    if (trimmed.includes(te)) {
-      return trimmed.replace(te, en);
+    if (result.includes(te)) {
+      result = result.split(te).join(en);
     }
   }
-  return trimmed;
+  return result;
 }
 
 const COMPANY_AVATAR_PALETTE = [

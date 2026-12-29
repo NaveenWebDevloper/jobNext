@@ -1,3 +1,4 @@
+import { ttlCache } from '../../core/cache';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
 import { appUrl, emailTemplates } from '../notifications/emailTemplates';
@@ -7,6 +8,15 @@ import { BlacklistModel, SupportTicketModel } from './support.model';
 function clean<T extends Record<string, unknown>>(doc: T) {
   const { _id, __v, ...rest } = doc;
   return rest;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export const supportService = {
@@ -22,22 +32,29 @@ export const supportService = {
 
   async createTicket(data: Record<string, unknown>) {
     const now = new Date().toISOString();
-    const id = `tkt-${Date.now()}`;
+    const id = `tkt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const priority =
       (data.priority as string) || (data.category === 'fraud_report' ? 'high' : 'medium');
+    const subject = String(data.subject || 'Support Request');
+    const category = String(data.category || 'support');
+    const description = String(data.description || '');
+    const reporterEmail = String(data.reporterEmail || data.email || data.contactEmail || '').trim();
+    const userId = data.userId ? String(data.userId) : undefined;
+
     const created = await SupportTicketModel.create({
-      ...data,
       id,
+      userId,
+      category,
+      subject,
+      description,
+      contactEmail: reporterEmail || undefined,
+      jobId: data.jobId ? String(data.jobId) : undefined,
+      companyId: data.companyId ? String(data.companyId) : undefined,
       status: 'open',
       priority,
       createdAt: now,
       updatedAt: now,
     });
-
-    const subject = String(data.subject || 'Support Request');
-    const category = String(data.category || 'support');
-    const reporterEmail = String(data.reporterEmail || data.email || data.contactEmail || '').trim();
-    const userId = data.userId ? String(data.userId) : undefined;
 
     if (userId) {
       await notificationService.notifyUsers({
@@ -76,7 +93,7 @@ export const supportService = {
           ? {
               subject: `[${priority.toUpperCase()}] New ${category}: ${subject} (#${id})`,
               heading: 'New Support / Fraud Ticket Requires Attention',
-              bodyHtml: `<p><strong>Ticket ID:</strong> ${id}<br/><strong>Category:</strong> ${category}<br/><strong>Priority:</strong> ${priority}</p><p>${String(data.description || '')}</p>`,
+              bodyHtml: `<p><strong>Ticket ID:</strong> ${escapeHtml(id)}<br/><strong>Category:</strong> ${escapeHtml(category)}<br/><strong>Priority:</strong> ${escapeHtml(priority)}</p><p>${escapeHtml(description)}</p>`,
               ctaLabel: 'Open Support Console',
               ctaUrl: appUrl('/admin/support'),
             }
@@ -196,7 +213,7 @@ export const supportService = {
   },
 
   async listBlacklist() {
-    const items = await BlacklistModel.find().sort({ createdAt: -1 }).lean();
+    const items = await BlacklistModel.find().sort({ createdAt: -1 }).limit(500).lean();
     return items.map((b) => clean(b as Record<string, unknown>));
   },
 
@@ -204,13 +221,27 @@ export const supportService = {
     data: { type: 'keyword' | 'domain' | 'phone' | 'gstin'; value: string; reason?: string; isRegex?: boolean },
     actor: { id: string; email: string; role: string }
   ) {
-    const id = `blk-${Date.now()}`;
+    const value = String(data?.value || '').trim();
+    if (!value) {
+      throw new AppError('Blacklist value is required', 400, 'VALIDATION_ERROR');
+    }
+    if (data?.isRegex) {
+      try {
+        new RegExp(value);
+      } catch {
+        throw new AppError('Invalid regular expression pattern', 400, 'INVALID_REGEX');
+      }
+    }
+    const id = `blk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const created = await BlacklistModel.create({
-      ...data,
+      type: data.type || 'keyword',
+      value,
+      reason: data.reason,
+      isRegex: Boolean(data.isRegex),
       id,
-      value: data.value.trim(),
       createdAt: new Date().toISOString(),
     });
+    ttlCache.invalidate('blacklist:');
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,

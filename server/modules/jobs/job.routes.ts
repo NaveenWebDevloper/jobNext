@@ -4,6 +4,7 @@ import { optionalAuth, requireAuth } from '../../core/middleware/auth';
 import { assertRecruiterPermission, requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler } from '../../core/middleware/validate';
+import { WalkInEventModel } from './job.model';
 import { jobService } from './job.service';
 import { recommendationService } from './recommendation.service';
 
@@ -98,6 +99,18 @@ jobRouter.post(
       payload.companyId = ctx.companyId;
       payload.companyName = String(ctx.company.name || payload.companyName || 'Employer');
       payload.verified = ctx.company.verificationStatus === 'approved';
+      if (payload.id) {
+        const existingWalkIn = await WalkInEventModel.findOne({ id: String(payload.id) })
+          .select('companyId')
+          .lean();
+        if (
+          existingWalkIn &&
+          (existingWalkIn as Record<string, unknown>).companyId &&
+          String((existingWalkIn as Record<string, unknown>).companyId) !== ctx.companyId
+        ) {
+          throw new AppError('Not authorized to modify another company walk-in event', 403, 'FORBIDDEN');
+        }
+      }
     }
     const saved = await jobService.upsertWalkIn(payload, {
       id: req.auth!.userId,
@@ -115,7 +128,16 @@ jobRouter.delete(
   requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
-    res.json(await jobService.deleteWalkIn(String(req.params.id)));
+    const id = String(req.params.id);
+    if (req.auth!.role !== 'admin') {
+      const existing = await WalkInEventModel.findOne({ id }).select('companyId').lean();
+      if (!existing) throw new AppError('Walk-in event not found', 404, 'NOT_FOUND');
+      const ctx = await assertRecruiterPermission(req, 'canPostJobs');
+      if (String((existing as Record<string, unknown>).companyId || '') !== ctx.companyId) {
+        throw new AppError('Not authorized to delete another company walk-in event', 403, 'FORBIDDEN');
+      }
+    }
+    res.json(await jobService.deleteWalkIn(id));
   })
 );
 
@@ -186,18 +208,24 @@ jobRouter.patch(
   requireVerifiedCompany(),
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
-    if (req.auth!.role !== 'admin') {
-      const existing = await jobService.getById(String(req.params.id));
+    const isAdmin = req.auth!.role === 'admin';
+    if (!isAdmin) {
+      const existing = await jobService.getOwnerInfo(String(req.params.id));
       const ctx = await assertRecruiterPermission(req, 'canPostJobs');
       if (String(existing.companyId) !== ctx.companyId) {
         throw new AppError('Not authorized to modify another company job', 403, 'FORBIDDEN');
       }
     }
-    const updated = await jobService.updateJob(String(req.params.id), req.body || {}, {
-      id: req.auth!.userId,
-      email: req.auth!.email,
-      role: req.auth!.adminSubRole || req.auth!.role,
-    });
+    const updated = await jobService.updateJob(
+      String(req.params.id),
+      req.body || {},
+      {
+        id: req.auth!.userId,
+        email: req.auth!.email,
+        role: req.auth!.adminSubRole || req.auth!.role,
+      },
+      { isAdmin }
+    );
     res.json(updated);
   })
 );
@@ -210,7 +238,7 @@ jobRouter.delete(
   requireRecruiterPermission('canPostJobs'),
   asyncHandler(async (req, res) => {
     if (req.auth!.role !== 'admin') {
-      const existing = await jobService.getById(String(req.params.id));
+      const existing = await jobService.getOwnerInfo(String(req.params.id));
       const ctx = await assertRecruiterPermission(req, 'canPostJobs');
       if (String(existing.companyId) !== ctx.companyId) {
         throw new AppError('Not authorized to delete another company job', 403, 'FORBIDDEN');

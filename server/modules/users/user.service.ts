@@ -1,9 +1,13 @@
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../core/errors';
 import { eventBus } from '../../core/events';
+import { fileStorage } from '../../core/storage';
+import { RefreshTokenModel } from '../auth/refreshToken.model';
 import { CompanyModel } from '../companies/company.model';
+import { NotificationModel } from '../messaging/messaging.model';
 import { emailTemplates } from '../notifications/emailTemplates';
 import { notificationService } from '../notifications/notification.service';
+import { CandidateDocumentModel } from './candidateDocument.model';
 import { UserModel } from './user.model';
 
 function stripInternal<T extends Record<string, unknown>>(doc: T) {
@@ -120,7 +124,7 @@ export const userService = {
       .join('')
       .toUpperCase();
 
-    const passwordHash = data.password ? await bcrypt.hash(data.password, 10) : undefined;
+    const passwordHash = data.password ? await bcrypt.hash(data.password, 12) : undefined;
 
     const created = await UserModel.create({
       id,
@@ -176,10 +180,11 @@ export const userService = {
 
     const safePatch: Record<string, unknown> = { ...patch };
     if (typeof safePatch.password === 'string' && safePatch.password.length >= 6) {
-      safePatch.passwordHash = await bcrypt.hash(safePatch.password, 10);
+      safePatch.passwordHash = await bcrypt.hash(safePatch.password, 12);
     }
     delete safePatch.password;
     delete safePatch.id;
+    delete safePatch._id;
 
     const updated = await UserModel.findOneAndUpdate({ id }, { $set: safePatch }, { new: true }).lean();
     if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
@@ -208,12 +213,26 @@ export const userService = {
     if (id === actor.id) {
       throw new AppError('You cannot block your own account', 400, 'SELF_BLOCK_FORBIDDEN');
     }
+    const now = new Date();
     const updated = await UserModel.findOneAndUpdate(
       { id },
-      { $set: { blocked, blockedReason: blocked ? reason || 'Policy violation' : undefined } },
+      {
+        $set: {
+          blocked,
+          blockedReason: blocked ? reason || 'Policy violation' : undefined,
+          ...(blocked ? { tokensRevokedAt: now, sessions: [] } : {}),
+        },
+      },
       { new: true }
     ).lean();
     if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+
+    if (blocked) {
+      await RefreshTokenModel.updateMany(
+        { userId: id, revokedAt: null },
+        { $set: { revokedAt: now } }
+      );
+    }
 
     eventBus.emitAudit({
       actorId: actor.id,
@@ -273,11 +292,15 @@ export const userService = {
   },
 
   async revokeSessions(id: string, actor: { id: string; email: string; role: string }) {
-    const updated = await UserModel.findOneAndUpdate(
-      { id },
-      { $set: { sessions: [] } },
-      { new: true }
-    ).lean();
+    const now = new Date();
+    const [updated] = await Promise.all([
+      UserModel.findOneAndUpdate(
+        { id },
+        { $set: { sessions: [], tokensRevokedAt: now } },
+        { new: true }
+      ).lean(),
+      RefreshTokenModel.updateMany({ userId: id, revokedAt: null }, { $set: { revokedAt: now } }),
+    ]);
     if (!updated) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
 
     eventBus.emitAudit({
@@ -300,6 +323,24 @@ export const userService = {
     const deleted = await UserModel.findOneAndDelete({ id }).lean();
     if (!deleted) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
 
+    const docs = await CandidateDocumentModel.find({ userId: id })
+      .select('id storageProvider storageKey')
+      .limit(100)
+      .lean();
+    await Promise.allSettled([
+      ...docs
+        .filter((d) => (d as Record<string, unknown>).storageKey)
+        .map((d) =>
+          fileStorage.deleteFile({
+            storageProvider: String((d as Record<string, unknown>).storageProvider || 'mongo'),
+            storageKey: String((d as Record<string, unknown>).storageKey || ''),
+          })
+        ),
+      CandidateDocumentModel.deleteMany({ userId: id }),
+      RefreshTokenModel.deleteMany({ userId: id }),
+      NotificationModel.deleteMany({ userId: id }),
+    ]);
+
     eventBus.emitAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -313,8 +354,17 @@ export const userService = {
     return { ok: true };
   },
 
-  async searchCandidates(params: { q?: string; district?: string; skill?: string }) {
-    const query: Record<string, unknown> = { role: 'jobseeker', blocked: false };
+  async searchCandidates(params: { q?: string; district?: string; skill?: string; callerRole?: string }) {
+    const query: Record<string, unknown> = {
+      role: 'jobseeker',
+      blocked: false,
+      ...(params.callerRole !== 'admin'
+        ? {
+            'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
+            'profile.privacySettings.profileVisibility': { $nin: ['hidden', 'applied_only'] },
+          }
+        : {}),
+    };
     if (params.district) {
       query.$and = [
         ...(Array.isArray(query.$and) ? (query.$and as Record<string, unknown>[]) : []),
@@ -361,7 +411,15 @@ export const userService = {
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
-    return items.map((u) => stripInternal(u as Record<string, unknown>));
+    return items.map((u) => {
+      const cleaned = stripInternal(u as Record<string, unknown>);
+      if (params.callerRole !== 'admin') {
+        const privacy = ((cleaned.profile as Record<string, unknown> | undefined)?.privacySettings as Record<string, unknown> | undefined) || {};
+        if (privacy.showPhone === false) cleaned.phone = 'Hidden by candidate privacy';
+        if (privacy.showEmail === false) cleaned.email = 'Hidden by candidate privacy';
+      }
+      return cleaned;
+    });
   },
 };
 

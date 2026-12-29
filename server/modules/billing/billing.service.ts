@@ -21,6 +21,13 @@ function clean<T extends Record<string, unknown>>(doc: T) {
   return rest;
 }
 
+function safeTimingEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function getRazorpayClient(): Razorpay | null {
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return null;
   return new Razorpay({
@@ -303,12 +310,15 @@ export const billingService = {
       signature?: string;
       planId?: string;
     },
-    actor: { id: string; email: string; role: string }
+    actor: { id: string; email: string; role: string; companyId?: string }
   ) {
     const existingByPayment = payload.paymentId
       ? await TransactionModel.findOne({ razorpayPaymentId: payload.paymentId }).lean()
       : null;
     if (existingByPayment && (existingByPayment as Record<string, unknown>).status === 'paid') {
+      if (actor.companyId && String((existingByPayment as Record<string, unknown>).companyId) !== actor.companyId) {
+        throw new AppError('Not authorized to access this transaction', 403, 'FORBIDDEN');
+      }
       return clean(existingByPayment as Record<string, unknown>);
     }
 
@@ -316,18 +326,29 @@ export const billingService = {
     if (!txn) throw new AppError('Order transaction not found', 404, 'ORDER_NOT_FOUND');
 
     const t = txn as Record<string, unknown>;
-    if (t.paymentMode === 'razorpay' && env.RAZORPAY_KEY_SECRET) {
+    if (actor.companyId && String(t.companyId) !== actor.companyId) {
+      throw new AppError('Not authorized to verify another company order', 403, 'FORBIDDEN');
+    }
+
+    if (t.status === 'paid') {
+      return clean(t);
+    }
+
+    if (t.paymentMode === 'razorpay') {
+      if (!env.RAZORPAY_KEY_SECRET) {
+        throw new AppError('Razorpay secret not configured on server', 503, 'PAYMENT_CONFIG_ERROR');
+      }
       const expected = crypto
         .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
         .update(`${payload.orderId}|${payload.paymentId || ''}`)
         .digest('hex');
-      if (!payload.signature || payload.signature !== expected) {
+      if (!payload.signature || !safeTimingEqual(payload.signature, expected)) {
         throw new AppError('Invalid Razorpay payment signature', 400, 'INVALID_SIGNATURE');
       }
     }
 
     const updated = await TransactionModel.findOneAndUpdate(
-      { id: t.id },
+      { id: t.id, status: { $ne: 'paid' } },
       {
         $set: {
           status: 'paid',
@@ -336,6 +357,11 @@ export const billingService = {
       },
       { new: true }
     ).lean();
+
+    if (!updated) {
+      const already = await TransactionModel.findOne({ id: t.id }).lean();
+      return clean((already || t) as Record<string, unknown>);
+    }
 
     const plan = payload.planId
       ? ((await SubscriptionPlanModel.findOne({ id: payload.planId }).lean()) as Record<string, unknown> | null)
@@ -390,15 +416,22 @@ export const billingService = {
         .createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET)
         .update(rawBody)
         .digest('hex');
-      if (!signatureHeader || signatureHeader !== expected) {
+      if (!signatureHeader || !safeTimingEqual(signatureHeader, expected)) {
         throw new AppError('Invalid Razorpay webhook signature', 400, 'INVALID_WEBHOOK_SIGNATURE');
       }
+    } else if (env.NODE_ENV === 'production') {
+      throw new AppError('Razorpay webhook secret is not configured', 503, 'WEBHOOK_SECRET_MISSING');
     }
 
-    const event = JSON.parse(rawBody || '{}') as {
+    let event: {
       event?: string;
       payload?: { payment?: { entity?: { id?: string; order_id?: string } } };
-    };
+    } = {};
+    try {
+      event = JSON.parse(rawBody || '{}');
+    } catch {
+      throw new AppError('Malformed Razorpay webhook payload', 400, 'INVALID_JSON');
+    }
     const paymentEntity = event.payload?.payment?.entity;
     const paymentId = paymentEntity?.id;
     const orderId = paymentEntity?.order_id;
@@ -454,20 +487,31 @@ export const billingService = {
     planName: string,
     basePriceInr: number,
     credits: number,
-    actor: { id: string; email: string; role: string }
+    actor: { id: string; email: string; role: string },
+    planId?: string
   ) {
     const company = await CompanyModel.findOne({ id: companyId }).lean();
     if (!company) throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
 
-    const { baseAmount, cgst, sgst, igst, total } = calculateGstBreakdown(basePriceInr, false);
-    const id = `txn-${Date.now()}`;
-    const invoiceNumber = `INV-JN-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    const matchedPlan =
+      actor.role !== 'admin'
+        ? ((await SubscriptionPlanModel.findOne(
+            planId ? { id: planId, active: true } : { name: planName, active: true }
+          ).lean()) as Record<string, unknown> | null)
+        : null;
+    const effectiveName = matchedPlan ? String(matchedPlan.name) : planName;
+    const effectivePrice = matchedPlan ? Number(matchedPlan.priceInr || 0) : basePriceInr;
+    const effectiveCredits = matchedPlan ? Number(matchedPlan.resumeUnlockCredits || credits) : credits;
+
+    const { baseAmount, cgst, sgst, igst, total } = calculateGstBreakdown(effectivePrice, false);
+    const id = `txn-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const invoiceNumber = `INV-JN-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
 
     const txn = await TransactionModel.create({
       id,
       companyId,
       companyName: String((company as Record<string, unknown>).name),
-      planName,
+      planName: effectiveName,
       amountInr: baseAmount,
       cgst,
       sgst,
@@ -482,7 +526,7 @@ export const billingService = {
 
     await CompanyModel.updateOne(
       { id: companyId },
-      { $set: { planName }, $inc: { jobCreditsRemaining: credits } }
+      { $set: { planName: effectiveName }, $inc: { jobCreditsRemaining: effectiveCredits } }
     );
 
     eventBus.emitAudit({
@@ -492,7 +536,7 @@ export const billingService = {
       action: 'PURCHASE_PLAN',
       targetType: 'billing',
       targetId: id,
-      target: `${planName} (₹${total})`,
+      target: `${effectiveName} (₹${total})`,
     });
 
     const companyRecipientIds = await notificationService.getCompanyRecipientIds(companyId, actor.id);
@@ -503,12 +547,12 @@ export const billingService = {
       type: 'system',
       priority: 'high',
       soundCue: 'success',
-      title: `Plan Activated: ${planName}`,
+      title: `Plan Activated: ${effectiveName}`,
       body: `Invoice ${invoiceNumber} for ₹${total} processed.`,
       link: '/employer/billing',
       email: emailTemplates.paymentReceipt({
         companyName: String((company as Record<string, unknown>).name || 'Company'),
-        planName,
+        planName: effectiveName,
         invoiceNumber,
         amountInr: baseAmount,
         gstInr: cgst + sgst + igst,

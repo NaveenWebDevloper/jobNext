@@ -83,6 +83,7 @@ const CandidateViewLogSchema = new Schema(
 
 CandidateViewLogSchema.index({ candidateId: 1, action: 1, viewedAt: -1 });
 CandidateViewLogSchema.index({ companyId: 1, action: 1, viewedAt: -1 });
+CandidateViewLogSchema.index({ companyId: 1, viewedAt: -1 });
 CandidateViewLogSchema.index({ companyId: 1, candidateId: 1, action: 1 });
 CandidateViewLogSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 

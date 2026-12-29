@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { env } from './env';
 
 export class AppError extends Error {
   public readonly statusCode: number;
@@ -43,8 +44,53 @@ export function globalErrorHandler(
     return;
   }
 
-  const message = err instanceof Error ? err.message : 'Internal server error';
+  const errObj = (err && typeof err === 'object' ? err : {}) as Record<string, unknown>;
+
+  if (errObj.type === 'entity.too.large' || errObj.status === 413 || errObj.code === 'LIMIT_FILE_SIZE') {
+    res.status(413).json({
+      error: 'Uploaded payload exceeds the allowed size limit.',
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+    return;
+  }
+
+  if (errObj.name === 'MulterError') {
+    res.status(400).json({
+      error: String(errObj.message || 'Invalid file upload request'),
+      code: String(errObj.code || 'UPLOAD_ERROR'),
+    });
+    return;
+  }
+
+  if (err instanceof SyntaxError && errObj.type === 'entity.parse.failed') {
+    res.status(400).json({
+      error: 'Malformed JSON request body.',
+      code: 'INVALID_JSON',
+    });
+    return;
+  }
+
+  if (errObj.code === 11000) {
+    res.status(409).json({
+      error: 'A record with this unique identifier already exists.',
+      code: 'DUPLICATE_KEY',
+    });
+    return;
+  }
+
+  if (errObj.name === 'ValidationError' || errObj.name === 'CastError') {
+    res.status(400).json({
+      error: String(errObj.message || 'Invalid request data'),
+      code: 'VALIDATION_ERROR',
+    });
+    return;
+  }
+
+  const rawMessage = err instanceof Error ? err.message : 'Internal server error';
   console.error('[API Error]', err);
-  res.status(500).json({ error: message, code: 'INTERNAL_ERROR' });
+  res.status(500).json({
+    error: env.NODE_ENV === 'production' ? 'Internal server error' : rawMessage,
+    code: 'INTERNAL_ERROR',
+  });
 }
 

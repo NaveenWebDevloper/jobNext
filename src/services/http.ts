@@ -32,12 +32,16 @@ async function tryRefreshAccessToken(): Promise<string | null> {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        setAuthToken(null);
+        return null;
+      }
       const data = await res.json();
       if (data?.token) {
         setAuthToken(data.token);
         return String(data.token);
       }
+      setAuthToken(null);
       return null;
     } catch {
       return null;

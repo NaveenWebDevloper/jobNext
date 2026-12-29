@@ -71,15 +71,29 @@ export const prepareService = {
   },
 
   async registerContest(id: string, userId?: string) {
-    const doc = await ContestSessionModel.findOneAndUpdate(
-      { id },
-      { $inc: { participantsCount: 1 }, $set: { registered: true } },
+    const update: Record<string, unknown> = userId
+      ? { $addToSet: { registeredUserIds: userId } }
+      : { $inc: { participantsCount: 1 } };
+    const filter: Record<string, unknown> = userId
+      ? { id, registeredUserIds: { $ne: userId } }
+      : { id };
+
+    let doc = await ContestSessionModel.findOneAndUpdate(
+      filter,
+      userId ? { $addToSet: { registeredUserIds: userId }, $inc: { participantsCount: 1 } } : update,
       { new: true }
     ).lean();
+    if (!doc && userId) {
+      doc = await ContestSessionModel.findOne({ id }).lean();
+      if (!doc) return null;
+      return clean(doc as Record<string, unknown>);
+    }
     ttlCache.invalidate('prepare:contests');
     if (!doc) return null;
     const cleaned = clean(doc as Record<string, unknown>);
     if (userId) {
+      const safeTitle = String(cleaned.title || 'Contest').replace(/</g, '&lt;');
+      const safeOrg = String(cleaned.organizer || 'JobzNext').replace(/</g, '&lt;');
       await notificationService.notifyUsers({
         userIds: [userId],
         eventKey: 'prepare.contest_registered',
@@ -91,8 +105,8 @@ export const prepareService = {
         link: '/prepare',
         email: (u) => ({
           subject: `Contest Registration Confirmed: ${cleaned.title}`,
-          heading: `You're Registered for ${cleaned.title}!`,
-          bodyHtml: `<p>Hi <strong>${String(u.name || 'there')}</strong>,</p><p>You are registered for <strong>${String(cleaned.title)}</strong> organized by ${String(cleaned.organizer || 'JobzNext')}.</p>`,
+          heading: `You're Registered for ${safeTitle}!`,
+          bodyHtml: `<p>Hi <strong>${String(u.name || 'there').replace(/</g, '&lt;')}</strong>,</p><p>You are registered for <strong>${safeTitle}</strong> organized by ${safeOrg}.</p>`,
           ctaLabel: 'Open Prepare Hub',
           ctaUrl: appUrl('/prepare'),
         }),

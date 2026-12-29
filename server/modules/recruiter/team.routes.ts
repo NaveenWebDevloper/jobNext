@@ -8,6 +8,7 @@ import { requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { auditService } from '../audit/audit.service';
+import { RefreshTokenModel } from '../auth/refreshToken.model';
 import { EmployerSubscriptionModel, SubscriptionPlanModel } from '../billing/billing.model';
 import { CompanyModel } from '../companies/company.model';
 import { appUrl } from '../notifications/emailTemplates';
@@ -146,7 +147,7 @@ recruiterTeamRouter.post(
       );
     }
     const newMember = {
-      id: `rec-${Date.now()}`,
+      id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       userId: memberUserId,
       name: displayName,
       email,
@@ -263,20 +264,32 @@ recruiterTeamRouter.delete(
     );
     await CompanyModel.updateOne({ id: company.id }, { $set: { teamMembers: nextMembers } });
     if (removed?.userId) {
-      await notificationService.notifyUsers({
-        userIds: [String(removed.userId)],
-        eventKey: 'team.member_removed',
-        category: 'system',
-        type: 'system',
-        title: `Removed from ${company.name}`,
-        body: `Your team access to ${company.name} has been removed.`,
-        link: '/login',
-        email: {
-          subject: `Team access removed — ${company.name}`,
-          heading: 'Recruiter Team Access Removed',
-          bodyHtml: `<p>Your recruiter access for <strong>${company.name}</strong> on JobzNext has been removed.</p>`,
-        },
-      });
+      const removedUserId = String(removed.userId);
+      const now = new Date();
+      await Promise.all([
+        UserModel.updateOne(
+          { id: removedUserId, companyId: String(company.id), role: 'recruiter' },
+          { $unset: { companyId: '', employerTeamRole: '' }, $set: { tokensRevokedAt: now, sessions: [] } }
+        ),
+        RefreshTokenModel.updateMany(
+          { userId: removedUserId, revokedAt: null },
+          { $set: { revokedAt: now } }
+        ),
+        notificationService.notifyUsers({
+          userIds: [removedUserId],
+          eventKey: 'team.member_removed',
+          category: 'system',
+          type: 'system',
+          title: `Removed from ${company.name}`,
+          body: `Your team access to ${company.name} has been removed.`,
+          link: '/login',
+          email: {
+            subject: `Team access removed — ${company.name}`,
+            heading: 'Recruiter Team Access Removed',
+            bodyHtml: `<p>Your recruiter access for <strong>${company.name}</strong> on JobzNext has been removed.</p>`,
+          },
+        }),
+      ]);
     }
     res.json({ members: nextMembers });
   })

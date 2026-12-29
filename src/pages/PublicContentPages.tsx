@@ -14,7 +14,7 @@ import type { BlogPost, Company, CompanyReview, GovtNotification, Job, WalkInEve
 import { companiesService, contentService, jobsService } from '../services/api';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
-import { AlertBox, Avatar, Badge, Button, Card, Chip, Input, Skeleton } from '../components/ui';
+import { AlertBox, Avatar, Badge, Button, Card, Chip, EmptyState, Input, Skeleton } from '../components/ui';
 import { CompanyCard, JobCard } from '../components/cards/DomainCards';
 import { PartnerAdShowcase } from '../components/PartnerAdShowcase';
 import { PublicMotionItem } from '../components/PublicMotionItem';
@@ -38,10 +38,10 @@ export function WalkInsPage() {
   const filtered = useMemo(() => {
     let list = events;
     if (filterKind !== 'all') list = list.filter((e) => e.type === filterKind);
-    const today = new Date();
+    const istNow = new Date(Date.now() + 330 * 60 * 1000);
     const toYmd = (d: Date) => d.toISOString().slice(0, 10);
-    const todayStr = toYmd(today);
-    const tomorrowStr = toYmd(new Date(today.getTime() + 86400000));
+    const todayStr = toYmd(istNow);
+    const tomorrowStr = toYmd(new Date(istNow.getTime() + 86400000));
 
     if (dayChip === 'today') {
       list = list.filter((e) => e.date === todayStr);
@@ -277,14 +277,20 @@ export function CompanyDetailPage() {
   const [reviews, setReviews] = useState<CompanyReview[]>([]);
   const [authorName, setAuthorName] = useState('');
   const [pros, setPros] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = async () => {
     if (!id) return;
-    const res = await companiesService.getCompanyById(id);
-    setCompany(res.company);
-    setJobs(res.jobs);
-    setReviews(res.reviews);
-    if (res.company) document.title = `${res.company.name} Reviews & Jobs — JobzNext`;
+    try {
+      const res = await companiesService.getCompanyById(id);
+      setCompany(res.company);
+      setJobs(res.jobs);
+      setReviews(res.reviews);
+      setLoadFailed(!res.company);
+      if (res.company) document.title = `${res.company.name} Reviews & Jobs — JobzNext`;
+    } catch {
+      setLoadFailed(true);
+    }
   };
 
   useEffect(() => {
@@ -292,6 +298,13 @@ export function CompanyDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  if (loadFailed) {
+    return (
+      <div className="mx-auto max-w-4xl p-8">
+        <EmptyState title="Company not found" description="This company profile may have been removed." />
+      </div>
+    );
+  }
   if (!company) return <div className="mx-auto max-w-4xl p-8"><Skeleton className="h-48" /></div>;
 
   return (

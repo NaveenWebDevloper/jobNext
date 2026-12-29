@@ -601,8 +601,19 @@ export const recruiterService = {
     const u = user as Record<string, unknown>;
     const p = (u.profile as Record<string, unknown>) || {};
     const ps = (p.privacySettings as Record<string, unknown>) || {};
-    if (ps.profileVisibility === 'hidden' || p.privacyMode === 'hidden') {
+    const vis = String(ps.profileVisibility || p.privacyMode || 'all');
+    if (vis === 'hidden') {
       throw new AppError('Candidate profile is private', 403, 'PROFILE_PRIVATE');
+    }
+    if (vis === 'applied_only' && companyId) {
+      const hasApplied = await ApplicationModel.exists({ companyId, seekerId: candidateId });
+      if (!hasApplied) {
+        throw new AppError(
+          'Candidate only shares their profile with companies they have applied to.',
+          403,
+          'PROFILE_PRIVATE'
+        );
+      }
     }
 
     const compMeta = await getCompanyMeta(companyId);
@@ -641,11 +652,14 @@ export const recruiterService = {
 
     const [noteDoc, folders, companyApps, recentLogs, sharedDocs, matchJob] = await Promise.all([
       companyId ? RecruiterNoteModel.findOne({ companyId, candidateId }).lean() : null,
-      companyId ? RecruiterFolderModel.find({ companyId, candidateIds: candidateId }).lean() : [],
+      companyId
+        ? RecruiterFolderModel.find({ companyId, candidateIds: candidateId }).limit(50).lean()
+        : [],
       companyId
         ? ApplicationModel.find({ companyId, seekerId: candidateId })
             .select('id jobId jobTitle stage status appliedAt')
             .sort({ appliedAt: -1 })
+            .limit(50)
             .lean()
         : [],
       companyId
@@ -787,6 +801,9 @@ export const recruiterService = {
   async getJobRecommendations(jobId: string, companyId?: string, recruiterUserId?: string) {
     const job = await JobModel.findOne({ id: jobId }).lean();
     if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    if (companyId && String((job as Record<string, unknown>).companyId) !== companyId) {
+      throw new AppError('Not authorized to access recommendations for another company job', 403, 'FORBIDDEN');
+    }
     const compMeta = await getCompanyMeta(companyId);
     const verified = compMeta.verified;
 
@@ -794,6 +811,7 @@ export const recruiterService = {
       role: 'jobseeker',
       blocked: false,
       'profile.privacyMode': { $nin: ['hidden', 'applied_only'] },
+      'profile.privacySettings.profileVisibility': { $nin: ['hidden', 'applied_only'] },
     })
       .select('id name avatarInitials avatarColor avatarUrl createdAt profile resumes.id')
       .sort({ 'profile.updatedAt': -1 })
@@ -868,25 +886,29 @@ export const recruiterService = {
     const [jobs, applications, interviews, viewLogs] = await Promise.all([
       companyId
         ? JobModel.find({ companyId })
-            .select('id title district status viewsCount views')
+            .select('id title district status viewsCount views postedAt')
+            .sort({ postedAt: -1 })
             .limit(200)
             .lean()
         : [],
       companyId
         ? ApplicationModel.find({ companyId })
             .select('id jobId status appliedAt timeline')
+            .sort({ appliedAt: -1 })
             .limit(1000)
             .lean()
         : [],
       companyId
         ? InterviewModel.find({ companyId })
-            .select('id recruiterId')
+            .select('id recruiterId scheduledAt')
+            .sort({ scheduledAt: -1 })
             .limit(500)
             .lean()
         : [],
       companyId
         ? CandidateViewLogModel.find({ companyId, viewedAt: { $gte: cutoffIso } })
             .select('action recruiterUserId viewedAt')
+            .sort({ viewedAt: -1 })
             .limit(2000)
             .lean()
         : [],
@@ -918,23 +940,56 @@ export const recruiterService = {
       if (bucket) bucket.views += 1;
     }
 
+    const appsByJob = new Map<
+      string,
+      { total: number; shortlisted: number; interview: number; hired: number }
+    >();
     const funnel = {
       applied: appDocs.length,
-      viewed: appDocs.filter((a) => ['viewed', 'shortlisted', 'interview', 'selected'].includes(String(a.status))).length,
-      shortlisted: appDocs.filter((a) => ['shortlisted', 'interview', 'selected'].includes(String(a.status))).length,
-      interview: appDocs.filter((a) => ['interview', 'selected'].includes(String(a.status))).length,
-      selected: appDocs.filter((a) => a.status === 'selected').length,
-      rejected: appDocs.filter((a) => a.status === 'rejected').length,
+      viewed: 0,
+      shortlisted: 0,
+      interview: 0,
+      selected: 0,
+      rejected: 0,
     };
+
+    for (const a of appDocs) {
+      const st = String(a.status || '');
+      const jId = String(a.jobId || '');
+      let jb = appsByJob.get(jId);
+      if (!jb) {
+        jb = { total: 0, shortlisted: 0, interview: 0, hired: 0 };
+        appsByJob.set(jId, jb);
+      }
+      jb.total += 1;
+
+      if (st === 'viewed' || st === 'shortlisted' || st === 'interview' || st === 'selected') {
+        funnel.viewed += 1;
+      }
+      if (st === 'shortlisted' || st === 'interview' || st === 'selected') {
+        funnel.shortlisted += 1;
+        jb.shortlisted += 1;
+      }
+      if (st === 'interview' || st === 'selected') {
+        funnel.interview += 1;
+        jb.interview += 1;
+      }
+      if (st === 'selected') {
+        funnel.selected += 1;
+        jb.hired += 1;
+      } else if (st === 'rejected') {
+        funnel.rejected += 1;
+      }
+    }
 
     const jobPerformance = jobDocs.map((j) => {
       const jId = String(j.id);
-      const jApps = appDocs.filter((a) => String(a.jobId) === jId);
+      const bucket = appsByJob.get(jId);
       const views = Number(j.viewsCount ?? j.views ?? 0);
-      const appliesCount = jApps.length;
-      const shortlistedCount = jApps.filter((a) => ['shortlisted', 'interview', 'selected'].includes(String(a.status))).length;
-      const interviewCount = jApps.filter((a) => ['interview', 'selected'].includes(String(a.status))).length;
-      const hiredCount = jApps.filter((a) => a.status === 'selected').length;
+      const appliesCount = bucket ? bucket.total : 0;
+      const shortlistedCount = bucket ? bucket.shortlisted : 0;
+      const interviewCount = bucket ? bucket.interview : 0;
+      const hiredCount = bucket ? bucket.hired : 0;
       return {
         jobId: jId,
         title: String(j.title || 'Untitled'),
@@ -1021,6 +1076,9 @@ export const recruiterService = {
     if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
 
     const j = job as Record<string, unknown>;
+    if (String(j.companyId) !== companyId) {
+      throw new AppError('Not authorized to shortlist candidates for another company job', 403, 'FORBIDDEN');
+    }
     const now = new Date().toISOString();
     const existingBySeeker = new Map(
       (existingApps as Record<string, unknown>[]).map((a) => [String(a.seekerId), String(a.id)])
@@ -1028,6 +1086,7 @@ export const recruiterService = {
 
     const ops: Parameters<typeof ApplicationModel.bulkWrite>[0] = [];
     const shortlistedIds: string[] = [];
+    let newInsertCount = 0;
     const seekerNamesById = new Map<string, string>();
 
     for (const rawSeeker of seekers as Record<string, unknown>[]) {
@@ -1039,7 +1098,7 @@ export const recruiterService = {
       if (existingBySeeker.has(seekerId)) {
         ops.push({
           updateOne: {
-            filter: { jobId, seekerId },
+            filter: { jobId, seekerId, status: { $nin: ['shortlisted', 'interview', 'selected'] } },
             update: {
               $set: { status: 'shortlisted', updatedAt: now },
               $push: {
@@ -1049,6 +1108,7 @@ export const recruiterService = {
           },
         });
       } else {
+        newInsertCount += 1;
         ops.push({
           insertOne: {
             document: {
@@ -1072,8 +1132,15 @@ export const recruiterService = {
     }
 
     if (ops.length > 0) {
-      await ApplicationModel.bulkWrite(ops, { ordered: false });
+      await ApplicationModel.bulkWrite(ops, { ordered: false }).catch((err: unknown) => {
+        const writeErr = err as { code?: number; writeErrors?: { code?: number }[] };
+        const nonDup = (writeErr.writeErrors || []).some((we) => we.code !== 11000);
+        if (writeErr.code !== 11000 && nonDup) throw err;
+      });
       await Promise.allSettled([
+        newInsertCount > 0
+          ? JobModel.updateOne({ id: jobId }, { $inc: { applicationsCount: newInsertCount } })
+          : Promise.resolve(),
         notificationService.notifyUsers({
           userIds: shortlistedIds,
           eventKey: 'application.status_shortlisted',
@@ -1107,13 +1174,16 @@ export const recruiterService = {
   },
 
   async listFolders(companyId: string) {
-    const docs = await RecruiterFolderModel.find({ companyId }).sort({ createdAt: -1 }).lean();
+    const docs = await RecruiterFolderModel.find({ companyId })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
     return docs.map(({ _id, __v, ...rest }) => rest);
   },
 
   async createFolder(companyId: string, recruiterUserId: string, name: string) {
     const doc = await RecruiterFolderModel.create({
-      id: `fld-${Date.now()}`,
+      id: `fld-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       companyId,
       recruiterUserId,
       name: name.trim(),
@@ -1168,7 +1238,10 @@ export const recruiterService = {
   },
 
   async listSavedSearches(companyId: string) {
-    const docs = await SavedSearchModel.find({ companyId }).sort({ createdAt: -1 }).lean();
+    const docs = await SavedSearchModel.find({ companyId })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
     return docs.map(({ _id, __v, ...rest }) => rest);
   },
 

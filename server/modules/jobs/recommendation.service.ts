@@ -35,8 +35,14 @@ export const recommendationService = {
     let appliedJobIds = new Set<string>();
     if (params.userId) {
       const [uDoc, apps] = await Promise.all([
-        UserModel.findOne({ id: params.userId }).lean(),
-        ApplicationModel.find({ seekerId: params.userId }).select('jobId').lean(),
+        UserModel.findOne({ id: params.userId })
+          .select('profile seekerProfile savedJobIds recentlyViewedJobIds followedCompanyIds resumes.data.skills')
+          .lean(),
+        ApplicationModel.find({ seekerId: params.userId })
+          .select('jobId')
+          .sort({ appliedAt: -1 })
+          .limit(500)
+          .lean(),
       ]);
       user = uDoc as Record<string, unknown> | null;
       apps.forEach((a) => {
@@ -105,8 +111,8 @@ export const recommendationService = {
       });
     }
 
-    // Stage 1: Eligible active unexpired jobs
-    const candidates = await JobModel.find({
+    // Stage 1: Push appliedJobIds and blockedCompanyIds exclusion into MongoDB before limit
+    const stage1Query: Record<string, unknown> = {
       status: 'active',
       $or: [
         { expiresAt: { $exists: false } },
@@ -114,7 +120,15 @@ export const recommendationService = {
         { expiresAt: null },
         { expiresAt: { $gt: nowIso } },
       ],
-    })
+    };
+    if (appliedJobIds.size > 0) {
+      stage1Query.id = { $nin: Array.from(appliedJobIds) };
+    }
+    if (blockedCompanyIds.size > 0) {
+      stage1Query.companyId = { $nin: Array.from(blockedCompanyIds) };
+    }
+
+    const candidates = await JobModel.find(stage1Query)
       .sort({ featured: -1, postedAt: -1 })
       .limit(200)
       .lean();

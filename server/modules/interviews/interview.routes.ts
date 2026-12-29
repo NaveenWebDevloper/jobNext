@@ -2,10 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../core/errors';
 import { requireAuth } from '../../core/middleware/auth';
-import { assertRecruiterPermission, assertVerifiedCompany, requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
+import { assertRecruiterPermission, assertVerifiedCompany, getAuthorizedCompanyContext, requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireRole } from '../../core/middleware/rbac';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { ApplicationModel } from '../applications/application.model';
+import { JobModel } from '../jobs/job.model';
 import { emailTemplates } from '../notifications/emailTemplates';
 import { notificationService } from '../notifications/notification.service';
 import { UserModel } from '../users/user.model';
@@ -27,7 +28,7 @@ interviewRouter.get(
     if (auth.role === 'jobseeker') {
       query.seekerId = auth.userId;
     } else if (auth.role !== 'admin') {
-      const user = await UserModel.findOne({ id: auth.userId }).lean();
+      const user = await UserModel.findOne({ id: auth.userId }).select('companyId').lean();
       const companyId = (user as Record<string, unknown> | null)?.companyId;
       if (companyId) {
         query.companyId = String(companyId);
@@ -60,12 +61,17 @@ interviewRouter.post(
   validateBody(createInterviewSchema),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof createInterviewSchema>;
-    const [recruiter, seeker, app] = await Promise.all([
-      UserModel.findOne({ id: req.auth!.userId }).lean(),
-      UserModel.findOne({ id: body.seekerId }).lean(),
+    const callerCtx =
+      req.auth!.role !== 'admin' ? await getAuthorizedCompanyContext(req) : null;
+    const [recruiter, seeker, app, job] = await Promise.all([
+      callerCtx
+        ? Promise.resolve(callerCtx.user)
+        : UserModel.findOne({ id: req.auth!.userId }).select('id name companyId').lean(),
+      UserModel.findOne({ id: body.seekerId }).select('id name').lean(),
       body.applicationId
         ? ApplicationModel.findOne({ id: body.applicationId }).lean()
         : ApplicationModel.findOne({ jobId: body.jobId, seekerId: body.seekerId }).lean(),
+      JobModel.findOne({ id: body.jobId }).select('id title companyId companyName').lean(),
     ]);
 
     if (!seeker) throw new AppError('Candidate not found', 404, 'USER_NOT_FOUND');
@@ -73,10 +79,24 @@ interviewRouter.post(
     const r = (recruiter || {}) as Record<string, unknown>;
     const s = seeker as Record<string, unknown>;
     const a = (app || {}) as Record<string, unknown>;
+    const j = (job || {}) as Record<string, unknown>;
 
-    const companyId = String(a.companyId || r.companyId || 'comp-default');
-    const companyName = String(a.companyName || 'Employer');
-    const jobTitle = String(a.jobTitle || 'Role Interview');
+    if (callerCtx) {
+      if (a.companyId && String(a.companyId) !== callerCtx.companyId) {
+        throw new AppError('Application does not belong to your company', 403, 'FORBIDDEN');
+      }
+      if (j.companyId && String(j.companyId) !== callerCtx.companyId) {
+        throw new AppError('Job does not belong to your company', 403, 'FORBIDDEN');
+      }
+    }
+
+    const companyId = String(
+      callerCtx?.companyId || a.companyId || j.companyId || r.companyId || 'comp-default'
+    );
+    const companyName = String(
+      callerCtx?.company?.name || a.companyName || j.companyName || 'Employer'
+    );
+    const jobTitle = String(a.jobTitle || j.title || 'Role Interview');
     const id = `int-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const now = new Date().toISOString();
 
@@ -216,10 +236,14 @@ interviewRouter.patch(
       }
       if (typeof b.notes === 'string') patch.notes = b.notes;
     } else {
-      if (b.status) patch.status = b.status;
-      if (b.outcome) patch.outcome = b.outcome;
+      if (['scheduled', 'confirmed', 'reschedule_requested', 'completed', 'cancelled', 'no_show'].includes(b.status)) {
+        patch.status = b.status;
+      }
+      if (['pending', 'selected', 'next_round', 'rejected'].includes(b.outcome)) {
+        patch.outcome = b.outcome;
+      }
       if (b.scheduledAt) patch.scheduledAt = b.scheduledAt;
-      if (b.mode) patch.mode = b.mode;
+      if (['video', 'phone', 'in_person'].includes(b.mode)) patch.mode = b.mode;
       if (b.locationOrLink !== undefined) patch.locationOrLink = b.locationOrLink;
       if (b.notes !== undefined) patch.notes = b.notes;
     }
@@ -229,6 +253,29 @@ interviewRouter.patch(
       { $set: patch },
       { new: true }
     ).lean();
+
+    if (
+      !isSeeker &&
+      ex.applicationId &&
+      (patch.outcome === 'selected' || patch.outcome === 'rejected')
+    ) {
+      const appStatus = patch.outcome === 'selected' ? 'selected' : 'rejected';
+      await ApplicationModel.updateOne(
+        { id: String(ex.applicationId), status: { $ne: appStatus } },
+        {
+          $set: { status: appStatus, updatedAt: new Date().toISOString() },
+          $push: {
+            timeline: {
+              status: appStatus,
+              label: `Interview outcome: ${appStatus}`,
+              at: new Date().toISOString(),
+              actorId: auth.userId,
+              actorName: auth.email,
+            },
+          },
+        }
+      );
+    }
 
     const nextStatus = String(patch.status || ex.status);
     const nextOutcome = patch.outcome ? String(patch.outcome) : undefined;

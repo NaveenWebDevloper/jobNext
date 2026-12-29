@@ -52,6 +52,9 @@ export async function getAuthorizedCompanyContext(
     throw new AppError('User account not found', 401, 'UNAUTHORIZED');
   }
   const user = userDoc as Record<string, unknown>;
+  if (user.blocked) {
+    throw new AppError('Account is suspended or blocked.', 403, 'USER_BLOCKED');
+  }
   const userCompanyId = user.companyId ? String(user.companyId) : undefined;
 
   let targetId: string | undefined;
@@ -105,8 +108,6 @@ export async function assertRecruiterPermission(
   if (req.auth?.role === 'admin') return ctx;
 
   const { user, company } = ctx;
-  if (user.employerTeamRole === 'owner') return ctx;
-
   const members = Array.isArray(company.teamMembers)
     ? (company.teamMembers as Record<string, unknown>[])
     : [];
@@ -128,6 +129,13 @@ export async function assertRecruiterPermission(
     }
     return ctx;
   }
+
+  // Invited recruiter accounts that were removed from teamMembers must lose access immediately.
+  if (user.role === 'recruiter') {
+    throw new AppError('Your recruiter team access has been removed.', 403, 'PERMISSION_DENIED');
+  }
+
+  if (user.employerTeamRole === 'owner') return ctx;
 
   if (user.employerTeamRole === 'viewer') {
     throw new AppError(`Missing recruiter permission: ${perm}`, 403, 'PERMISSION_DENIED');

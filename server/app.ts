@@ -30,13 +30,63 @@ import { userRouter } from './modules/users/user.routes';
 
 export const app = express();
 
+function buildAllowedCorsOrigins(): Set<string> {
+  const origins = new Set<string>();
+  const candidates = [
+    env.APP_URL,
+    ...(env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',').map((s) => s.trim()) : []),
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : '',
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    try {
+      origins.add(new URL(raw).origin);
+    } catch {
+      // ignore invalid origin strings
+    }
+  }
+  return origins;
+}
+
+const allowedOrigins = buildAllowedCorsOrigins();
+
 app.set('trust proxy', 1);
 app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   next();
 });
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '4mb' }));
+app.use(
+  cors((req, cb) => {
+    const origin = req.headers.origin;
+    if (!origin) {
+      cb(null, { origin: true, credentials: true });
+      return;
+    }
+    const host = req.headers.host;
+    const isSameHost =
+      Boolean(host) && (origin === `https://${host}` || origin === `http://${host}`);
+    const isLocalDev =
+      env.NODE_ENV !== 'production' &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+    const isAllowed = isSameHost || isLocalDev || allowedOrigins.has(origin);
+    cb(null, { origin: isAllowed, credentials: true });
+  })
+);
+app.use(
+  express.json({
+    limit: '8mb',
+    verify: (req, _res, buf) => {
+      if ((req as express.Request).originalUrl?.includes('/payments/webhook')) {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      }
+    },
+  })
+);
 app.use(cookieParser());
 
 // Ensure MongoDB is connected on DB-backed API requests (never seed on serverless requests)

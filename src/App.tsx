@@ -1,36 +1,34 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { I18nProvider } from './i18n';
 import { AppProvider } from './store/AppContext';
 import { ToastContainer, Skeleton } from './components/ui';
 import { TourProvider } from './components/tour/TourProvider';
 import { RoleGuard } from './components/RouteGuards';
 import { PublicLayout } from './layouts/PublicLayout';
-import { EmployerLayout, SeekerDashboardLayout } from './layouts/DashboardLayout';
-import { AdminLayout } from './layouts/AdminLayout';
 
 import { HomePage } from './pages/HomePage';
 import { JobsPage } from './pages/JobsPage';
 import { JobDetailPage } from './pages/JobDetailPage';
-import { AuthPage } from './pages/AuthPage';
-import { AdminLoginPage } from './pages/AdminLoginPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import {
-  BlogPage,
-  CompaniesDirectoryPage,
-  CompanyDetailPage,
-  GovtJobsPage,
-  OverseasJobsPage,
-  WalkInsPage,
-} from './pages/PublicContentPages';
-import {
-  ContactAndReportPage,
-  ForEmployersLandingPage,
-  HelpCentrePage,
-  PricingPage,
-  SeoLandingPage,
-  TrustLegalPage,
-} from './pages/TrustAndSeoPages';
+
+const EmployerLayout = lazy(() => import('./layouts/DashboardLayout').then((m) => ({ default: m.EmployerLayout })));
+const SeekerDashboardLayout = lazy(() => import('./layouts/DashboardLayout').then((m) => ({ default: m.SeekerDashboardLayout })));
+const AdminLayout = lazy(() => import('./layouts/AdminLayout').then((m) => ({ default: m.AdminLayout })));
+const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage })));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const BlogPage = lazy(() => import('./pages/PublicContentPages').then((m) => ({ default: m.BlogPage })));
+const CompaniesDirectoryPage = lazy(() => import('./pages/PublicContentPages').then((m) => ({ default: m.CompaniesDirectoryPage })));
+const CompanyDetailPage = lazy(() => import('./pages/PublicContentPages').then((m) => ({ default: m.CompanyDetailPage })));
+const GovtJobsPage = lazy(() => import('./pages/PublicContentPages').then((m) => ({ default: m.GovtJobsPage })));
+const OverseasJobsPage = lazy(() => import('./pages/PublicContentPages').then((m) => ({ default: m.OverseasJobsPage })));
+const WalkInsPage = lazy(() => import('./pages/PublicContentPages').then((m) => ({ default: m.WalkInsPage })));
+const ContactAndReportPage = lazy(() => import('./pages/TrustAndSeoPages').then((m) => ({ default: m.ContactAndReportPage })));
+const ForEmployersLandingPage = lazy(() => import('./pages/TrustAndSeoPages').then((m) => ({ default: m.ForEmployersLandingPage })));
+const HelpCentrePage = lazy(() => import('./pages/TrustAndSeoPages').then((m) => ({ default: m.HelpCentrePage })));
+const PricingPage = lazy(() => import('./pages/TrustAndSeoPages').then((m) => ({ default: m.PricingPage })));
+const SeoLandingPage = lazy(() => import('./pages/TrustAndSeoPages').then((m) => ({ default: m.SeoLandingPage })));
+const TrustLegalPage = lazy(() => import('./pages/TrustAndSeoPages').then((m) => ({ default: m.TrustLegalPage })));
 
 const PreparePage = lazy(() => import('./pages/PreparePage').then((m) => ({ default: m.PreparePage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
@@ -114,6 +112,10 @@ class AppErrorBoundary extends React.Component<
 
 function SpaNavigator() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
   useEffect(() => {
     const handler = (ev: Event) => {
       const link = (ev as CustomEvent<string>).detail;
@@ -133,6 +135,7 @@ export default function App() {
           <TourProvider>
           <BrowserRouter>
             <SpaNavigator />
+            <AppErrorBoundary>
             <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* Public Shareable Resume */}
@@ -408,6 +411,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
+          </AppErrorBoundary>
           <ToastContainer />
         </BrowserRouter>
         </TourProvider>

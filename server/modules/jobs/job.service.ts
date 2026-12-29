@@ -111,12 +111,12 @@ export const jobService = {
       query.experienceMax = { $gte: 3 };
     }
 
-    if (params.salaryMin && params.salaryMin > 0) {
-      query.salaryMax = { $gte: params.salaryMin };
+    if (Number.isFinite(params.salaryMin) && params.salaryMin! > 0) {
+      query.salaryMax = { $gte: params.salaryMin! };
     }
 
-    if (params.postedWithinDays && params.postedWithinDays > 0) {
-      const cutoff = new Date(Date.now() - params.postedWithinDays * 86400000).toISOString();
+    if (Number.isFinite(params.postedWithinDays) && params.postedWithinDays! > 0) {
+      const cutoff = new Date(Date.now() - params.postedWithinDays! * 86400000).toISOString();
       query.postedAt = { $gte: cutoff };
     }
 
@@ -137,11 +137,65 @@ export const jobService = {
         ? { salaryMax: -1, postedAt: -1 }
         : { featured: -1, postedAt: -1 };
 
-    const page = Math.max(1, params.page || 1);
-    const limit = Math.min(100, Math.max(1, params.limit || 12));
-    const hasGeo = params.lat !== undefined && params.lng !== undefined;
+    const rawPage = Number(params.page);
+    const rawLimit = Number(params.limit);
+    const page = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 12;
+    const hasGeo =
+      params.lat !== undefined &&
+      params.lng !== undefined &&
+      Number.isFinite(params.lat) &&
+      Number.isFinite(params.lng);
 
-    if (hasGeo && (params.sort === 'nearest' || (params.radiusKm && params.radiusKm > 0))) {
+    if (hasGeo && (params.sort === 'nearest' || (Number.isFinite(params.radiusKm) && params.radiusKm! > 0))) {
+      const maxDistanceMeters =
+        Number.isFinite(params.radiusKm) && params.radiusKm! > 0
+          ? params.radiusKm! * 1000
+          : undefined;
+      try {
+        const geoStage: Record<string, unknown> = {
+          $geoNear: {
+            near: { type: 'Point', coordinates: [params.lng!, params.lat!] },
+            distanceField: 'distanceMeters',
+            spherical: true,
+            ...(maxDistanceMeters !== undefined ? { maxDistance: maxDistanceMeters } : {}),
+            query,
+          },
+        };
+        const [aggRes] = await JobModel.aggregate([
+          geoStage as never,
+          { $project: { embedding: 0 } },
+          {
+            $facet: {
+              items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+              meta: [{ $count: 'total' }],
+            },
+          },
+        ]);
+        const facetItems = Array.isArray(aggRes?.items) ? (aggRes.items as Record<string, unknown>[]) : [];
+        const total = Number(aggRes?.meta?.[0]?.total ?? 0);
+        if (total > 0 || facetItems.length > 0) {
+          return {
+            items: facetItems.map((doc) => {
+              const cleaned = clean(doc);
+              const distMeters = Number(cleaned.distanceMeters);
+              delete cleaned.distanceMeters;
+              return {
+                ...cleaned,
+                distanceKm: Number.isFinite(distMeters)
+                  ? Math.round((distMeters / 1000) * 10) / 10
+                  : undefined,
+              };
+            }),
+            total,
+            page,
+            totalPages: Math.max(1, Math.ceil(total / limit)),
+          };
+        }
+      } catch {
+        // Fall through to DISTRICT_COORDS Haversine fallback if 2dsphere index isn't synced yet
+      }
+
       const allMatched = await JobModel.find(query)
         .select('-embedding')
         .sort(sortSpec)
@@ -212,26 +266,44 @@ export const jobService = {
 
   async getFacets() {
     return ttlCache.getOrSet('jobs:facets', 60_000, async () => {
-      const [sectorAgg, districtAgg] = await Promise.all([
-        JobModel.aggregate([
-          { $match: { status: 'active' } },
-          { $group: { _id: '$sector', count: { $sum: 1 } } },
-        ]),
-        JobModel.aggregate([
-          { $match: { status: 'active' } },
-          { $group: { _id: '$district', count: { $sum: 1 } } },
-        ]),
+      const nowIso = new Date().toISOString();
+      const [agg] = await JobModel.aggregate([
+        {
+          $match: {
+            status: 'active',
+            $or: [
+              { expiresAt: { $exists: false } },
+              { expiresAt: '' },
+              { expiresAt: null },
+              { expiresAt: { $gt: nowIso } },
+            ],
+          },
+        },
+        {
+          $facet: {
+            sectors: [{ $group: { _id: '$sector', count: { $sum: 1 } } }],
+            districts: [{ $group: { _id: '$district', count: { $sum: 1 } } }],
+          },
+        },
       ]);
       const sectorCounts: Record<string, number> = {};
-      sectorAgg.forEach((s) => {
+      (agg?.sectors || []).forEach((s: { _id?: unknown; count?: number }) => {
         if (s._id) sectorCounts[String(s._id)] = Number(s.count);
       });
       const districtCounts: Record<string, number> = {};
-      districtAgg.forEach((d) => {
+      (agg?.districts || []).forEach((d: { _id?: unknown; count?: number }) => {
         if (d._id) districtCounts[String(d._id)] = Number(d.count);
       });
       return { sectorCounts, districtCounts };
     });
+  },
+
+  async getOwnerInfo(idOrSlug: string) {
+    const job = await JobModel.findOne({ $or: [{ id: idOrSlug }, { slug: idOrSlug }] })
+      .select('id companyId status')
+      .lean();
+    if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    return job as Record<string, unknown>;
   },
 
   async getById(idOrSlug: string) {
@@ -271,8 +343,10 @@ export const jobService = {
       }
     }
 
-    const blacklistDocs = await BlacklistModel.find({ type: 'keyword' }).lean();
-    const customKeywords = blacklistDocs.map((b) => String((b as Record<string, unknown>).value || ''));
+    const customKeywords = await ttlCache.getOrSet('blacklist:keywords', 60_000, async () => {
+      const docs = await BlacklistModel.find({ type: 'keyword' }).select('value').limit(500).lean();
+      return docs.map((b) => String((b as Record<string, unknown>).value || ''));
+    });
     const spamSignals = detectSpamSignals(
       `${data.title || ''} ${data.description || ''}`,
       customKeywords
@@ -474,12 +548,33 @@ export const jobService = {
   async updateJob(
     id: string,
     patch: Record<string, unknown>,
-    actor: { id: string; email: string; role: string }
+    actor: { id: string; email: string; role: string },
+    opts?: { isAdmin?: boolean }
   ) {
-    const safePatch = { ...patch };
+    const safePatch: Record<string, unknown> = { ...patch };
     delete safePatch.id;
+    delete safePatch._id;
     const before = await JobModel.findOne({ id }).lean();
     if (!before) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+
+    const beforeStatus = String((before as Record<string, unknown>).status || '');
+    if (!opts?.isAdmin) {
+      delete safePatch.companyId;
+      delete safePatch.companyVerified;
+      delete safePatch.featured;
+      delete safePatch.applicationsCount;
+      delete safePatch.viewsCount;
+      delete safePatch.savedCount;
+      delete safePatch.spamSignals;
+      delete safePatch.employerUserId;
+      if (beforeStatus === 'pending_review' && safePatch.status === 'active') {
+        throw new AppError(
+          'Jobs under review require Admin moderation approval before going live.',
+          403,
+          'MODERATION_REQUIRED'
+        );
+      }
+    }
 
     const updated = await JobModel.findOneAndUpdate(
       { id },
@@ -489,7 +584,6 @@ export const jobService = {
     if (!updated) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
     ttlCache.invalidate('jobs:');
 
-    const beforeStatus = String((before as Record<string, unknown>).status || '');
     const updatedObj = updated as Record<string, unknown>;
     const nextStatus = String(updatedObj.status || '');
 

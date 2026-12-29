@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BellPlus, Compass, Filter, GitCompare, Search, ShieldCheck, X } from 'lucide-react';
 import type { Job, JobType, QualificationLevel, SectorId, WorkMode } from '../types';
 import { ALL_DISTRICTS, SECTORS } from '../data/masters';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { alertsService, applicationsService, authService, jobsService } from '../services/api';
-import { computeJobMatch, formatSalaryInr } from '../utils/domainLogic';
+import { computeJobMatch, formatSalaryInr, normalizeSearchTerm } from '../utils/domainLogic';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/AppContext';
 import { AlertBox, Button, Card, Chip, EmptyState, Modal, Select, Skeleton } from '../components/ui';
@@ -50,18 +50,36 @@ export function JobsPage() {
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
-
-  const recentSearches: string[] = useMemo(() => {
+  const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('jobznext_recent_searches') || '[]');
     } catch {
       return [];
     }
-  }, []);
+  });
+  const fetchSeqRef = useRef(0);
 
   useEffect(() => {
     document.title = 'Search Jobs in AP & Telangana — JobzNext';
   }, []);
+
+  useEffect(() => {
+    if (!user?.id || user.role !== 'jobseeker') {
+      setAppliedJobIds(new Set());
+      return;
+    }
+    let active = true;
+    applicationsService
+      .getSeekerApplications(user.id)
+      .then((apps) => {
+        if (active) setAppliedJobIds(new Set(apps.map((a) => a.jobId)));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     const next = new URLSearchParams();
@@ -76,11 +94,13 @@ export function JobsPage() {
   }, [q, district, sector, fresherFriendly, womenFriendly, wfhOnly, walkInOnly, setSearchParams]);
 
   const fetchJobs = async (targetPage = page, append = false) => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
+    const normalizedQ = normalizeSearchTerm(q);
     try {
       const res = await jobsService.searchJobs({
-        q,
+        q: normalizedQ,
         district,
         sector,
         experience,
@@ -102,27 +122,37 @@ export function JobsPage() {
         page: targetPage,
         limit: 12,
       });
+      if (seq !== fetchSeqRef.current) return;
       setJobs((prev) => (append ? [...prev, ...res.items] : res.items));
       setTotal(res.total);
       setTotalPages(res.totalPages);
       if (q.trim()) {
         try {
-          const updated = Array.from(new Set([q.trim(), ...recentSearches])).slice(0, 5);
-          localStorage.setItem('jobznext_recent_searches', JSON.stringify(updated));
+          setRecentSearches((prev) => {
+            const updated = Array.from(new Set([q.trim(), ...prev])).slice(0, 5);
+            localStorage.setItem('jobznext_recent_searches', JSON.stringify(updated));
+            return updated;
+          });
         } catch {
           // ignore
         }
       }
     } catch (e) {
+      if (seq !== fetchSeqRef.current) return;
       setError(e instanceof Error ? e.message : 'Could not load jobs');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    setPage(1);
-    fetchJobs(1, false);
+    const timer = setTimeout(() => {
+      setPage(1);
+      void fetchJobs(1, false);
+    }, q ? 220 : 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, district, sector, experience, salaryMin, jobType, workMode, qualification, postedDays, walkInOnly, womenFriendly, wfhOnly, fresherFriendly, verifiedOnly, govtOnly, nearMeActive, radiusKm, coords?.lat, coords?.lng, sort]);
 
@@ -482,7 +512,7 @@ export function JobsPage() {
                     <JobCard
                       job={job}
                       saved={user?.savedJobIds?.includes(job.id)}
-                      applied={Boolean((user as unknown as { seekerProfile?: { appliedJobIds?: string[] } } | null)?.seekerProfile?.appliedJobIds?.includes(job.id))}
+                      applied={appliedJobIds.has(job.id)}
                       onToggleSave={handleToggleSave}
                       onApplyNow={handleApplyNow}
                       matchScore={user?.role === 'jobseeker' ? computeJobMatch(job, user.profile).score : undefined}

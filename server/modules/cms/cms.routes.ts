@@ -16,7 +16,7 @@ cmsRouter.get(
       cmsService.listSections(),
       cmsService.listBanners(),
       auditService.getSettings().catch(() => ({ featureFlags: {} } as Record<string, unknown>)),
-      cmsService.listBlogs(false),
+      cmsService.listBlogs(false, { summaryOnly: true }),
     ]);
     res.json({
       sections,

@@ -105,20 +105,34 @@ applicationRouter.patch(
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin', 'jobseeker'),
   asyncHandler(async (req, res) => {
-    if (req.auth!.role !== 'admin' && req.auth!.role !== 'jobseeker') {
-      const app = await ApplicationModel.findOne({ id: String(req.params.id) }).lean();
-      if (!app) throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
-      await assertVerifiedCompany(req, String((app as Record<string, unknown>).companyId));
-      await getAuthorizedCompanyContext(req, String((app as Record<string, unknown>).companyId));
-    }
+    const app = await ApplicationModel.findOne({ id: String(req.params.id) }).lean();
+    if (!app) throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+    const appObj = app as Record<string, unknown>;
+
     const { status, employerNotes, interviewSchedule, recruiterRating } = req.body || {};
+
+    if (req.auth!.role === 'jobseeker') {
+      if (String(appObj.seekerId) !== req.auth!.userId) {
+        throw new AppError('Not authorized to modify another seeker application', 403, 'FORBIDDEN');
+      }
+      if (status !== 'withdrawn') {
+        throw new AppError('Job seekers may only withdraw their own application', 403, 'FORBIDDEN');
+      }
+    } else if (req.auth!.role !== 'admin') {
+      await assertVerifiedCompany(req, String(appObj.companyId));
+      await getAuthorizedCompanyContext(req, String(appObj.companyId));
+    }
+
     const parsedRating =
-      typeof recruiterRating === 'number' && recruiterRating >= 1 && recruiterRating <= 5
+      req.auth!.role !== 'jobseeker' &&
+      typeof recruiterRating === 'number' &&
+      recruiterRating >= 1 &&
+      recruiterRating <= 5
         ? Math.round(recruiterRating)
         : undefined;
     const updated = await applicationService.updateStatus(String(req.params.id), status, {
-      employerNotes,
-      interviewSchedule,
+      employerNotes: req.auth!.role === 'jobseeker' ? undefined : employerNotes,
+      interviewSchedule: req.auth!.role === 'jobseeker' ? undefined : interviewSchedule,
       recruiterRating: parsedRating,
       actorId: req.auth!.userId,
       actorName: req.auth!.email,
@@ -155,7 +169,13 @@ applicationRouter.patch(
   '/alerts/:id',
   requireAuth,
   asyncHandler(async (req, res) => {
-    res.json(await applicationService.toggleAlert(String(req.params.id), Boolean(req.body?.active)));
+    res.json(
+      await applicationService.toggleAlert(
+        String(req.params.id),
+        req.auth!.userId,
+        Boolean(req.body?.active)
+      )
+    );
   })
 );
 
@@ -163,7 +183,7 @@ applicationRouter.delete(
   '/alerts/:id',
   requireAuth,
   asyncHandler(async (req, res) => {
-    res.json(await applicationService.deleteAlert(String(req.params.id)));
+    res.json(await applicationService.deleteAlert(String(req.params.id), req.auth!.userId));
   })
 );
 

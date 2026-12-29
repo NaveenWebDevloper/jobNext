@@ -104,8 +104,13 @@ recruiterRouter.post(
   '/candidates/bulk-shortlist',
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
+  requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
-    const companyId = (await getRecruiterCompanyId(req)) || 'comp-default';
+    const companyId = await getRecruiterCompanyId(req);
+    if (!companyId) {
+      res.status(400).json({ error: 'Company context required', code: 'NO_COMPANY' });
+      return;
+    }
     const { jobId, candidateIds } = req.body || {};
     res.json(
       await recruiterService.bulkShortlist(

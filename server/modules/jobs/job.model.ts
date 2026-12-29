@@ -81,7 +81,7 @@ const WalkInEventSchema = new Schema(
     id: { type: String, required: true, unique: true, index: true },
     title: { type: String, required: true },
     titleTe: { type: String },
-    companyId: { type: String },
+    companyId: { type: String, index: true },
     companyName: { type: String, required: true },
     verified: { type: Boolean, default: true },
     type: { type: String, default: 'walk-in' },
@@ -99,7 +99,7 @@ const WalkInEventSchema = new Schema(
     salaryLabel: { type: String, default: '' },
     contactPhone: { type: String },
     status: { type: String, default: 'approved' },
-    active: { type: Boolean, default: true },
+    active: { type: Boolean, default: true, index: true },
   },
   baseSchemaOptions
 );
@@ -122,7 +122,7 @@ const GovtNotificationSchema = new Schema(
     officialUrl: { type: String, required: true },
     summary: { type: String, default: '' },
     category: { type: String, default: 'State' },
-    active: { type: Boolean, default: true },
+    active: { type: Boolean, default: true, index: true },
   },
   baseSchemaOptions
 );

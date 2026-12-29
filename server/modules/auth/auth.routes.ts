@@ -154,9 +154,10 @@ const demoLoginSchema = z.object({
 
 authRouter.post(
   '/demo-login',
+  authLimiter,
   validateBody(demoLoginSchema),
   asyncHandler(async (req, res) => {
-    if (env.NODE_ENV === 'production') {
+    if (env.NODE_ENV === 'production' || (env.IS_VERCEL && process.env.ALLOW_DEMO_LOGIN !== 'true')) {
       res.status(403).json({ error: 'Demo login is disabled in production', code: 'FORBIDDEN' });
       return;
     }
@@ -222,6 +223,7 @@ authRouter.post(
 
 authRouter.post(
   '/refresh',
+  authLimiter,
   asyncHandler(async (req, res) => {
     const rawRefreshToken =
       (req.cookies?.jobznext_refresh as string | undefined) ||
@@ -242,6 +244,7 @@ authRouter.post(
 authRouter.post(
   '/mfa/toggle',
   requireAuth,
+  authLimiter,
   asyncHandler(async (req, res) => {
     const updated = await authService.toggleMfa(req.auth!.userId, Boolean(req.body?.enabled));
     res.json({ user: updated });
@@ -260,6 +263,7 @@ authRouter.post(
 authRouter.post(
   '/email-verification/verify',
   requireAuth,
+  authLimiter,
   asyncHandler(async (req, res) => {
     const updated = await authService.verifyEmailWithOtp(
       req.auth!.userId,
@@ -301,8 +305,18 @@ authRouter.post(
   requireAuth,
   asyncHandler(async (req, res) => {
     await authService.logoutAllSessions(req.auth!.userId);
-    res.clearCookie('jobznext_token', { path: '/' });
-    res.clearCookie('jobznext_refresh', { path: '/' });
+    res.clearCookie('jobznext_token', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: env.NODE_ENV === 'production',
+      path: '/',
+    });
+    res.clearCookie('jobznext_refresh', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: env.NODE_ENV === 'production',
+      path: '/',
+    });
     res.json({ ok: true });
   })
 );

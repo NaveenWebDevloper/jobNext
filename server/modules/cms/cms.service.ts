@@ -76,10 +76,13 @@ export const cmsService = {
     return { ok: true };
   },
 
-  async listBlogs(includeDrafts = false) {
+  async listBlogs(includeDrafts = false, opts?: { summaryOnly?: boolean }) {
     if (!includeDrafts) {
-      return ttlCache.getOrSet('cms:blogs:pub', 60_000, async () => {
-        const items = await BlogPostModel.find({ published: true }).sort({ publishedAt: -1 }).limit(100).lean();
+      const cacheKey = opts?.summaryOnly ? 'cms:blogs:pub:summary' : 'cms:blogs:pub';
+      return ttlCache.getOrSet(cacheKey, 60_000, async () => {
+        const q = BlogPostModel.find({ published: true }).sort({ publishedAt: -1 }).limit(100);
+        if (opts?.summaryOnly) q.select('-content');
+        const items = await q.lean();
         return items.map((b) => clean(b as Record<string, unknown>));
       });
     }

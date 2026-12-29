@@ -18,6 +18,7 @@ const UserSchema = new Schema(
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date },
     passwordChangedAt: { type: Date },
+    tokensRevokedAt: { type: Date },
     role: {
       type: String,
       enum: ['jobseeker', 'employer', 'agency', 'recruiter', 'admin'],

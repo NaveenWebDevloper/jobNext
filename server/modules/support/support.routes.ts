@@ -1,10 +1,43 @@
 import { Router } from 'express';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import { z } from 'zod';
 import { optionalAuth, requireAuth } from '../../core/middleware/auth';
 import { requireAdminSubRole } from '../../core/middleware/rbac';
-import { asyncHandler } from '../../core/middleware/validate';
+import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { supportService } from './support.service';
 
 export const supportRouter = Router();
+
+const supportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  keyGenerator: (req) => {
+    if (req.auth?.userId) return `user:${req.auth.userId}`;
+    const rawIp =
+      req.ip ||
+      (Array.isArray(req.headers['x-forwarded-for'])
+        ? req.headers['x-forwarded-for'][0]
+        : req.headers['x-forwarded-for']) ||
+      req.socket?.remoteAddress;
+    return rawIp ? ipKeyGenerator(rawIp) : 'unknown';
+  },
+  message: { error: 'Too many support submissions. Please try again later.', code: 'RATE_LIMITED' },
+});
+
+const createTicketSchema = z.object({
+  category: z.enum(['support', 'grievance', 'fraud_report', 'summons', 'feedback']).default('support'),
+  subject: z.string().min(2).max(200),
+  description: z.string().min(4).max(5000),
+  contactEmail: z.string().email().optional(),
+  email: z.string().email().optional(),
+  reporterEmail: z.string().email().optional(),
+  priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+  jobId: z.string().max(120).optional(),
+  companyId: z.string().max(120).optional(),
+});
 
 supportRouter.get(
   '/tickets',
@@ -24,9 +57,11 @@ supportRouter.get(
 supportRouter.post(
   '/tickets',
   optionalAuth,
+  supportLimiter,
+  validateBody(createTicketSchema),
   asyncHandler(async (req, res) => {
     const ticket = await supportService.createTicket({
-      ...(req.body || {}),
+      ...req.body,
       userId: req.auth?.userId,
     });
     res.status(201).json(ticket);

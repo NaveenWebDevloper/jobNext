@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { Button } from './index';
 
@@ -28,12 +28,23 @@ export function DataTable<T extends { id: string }>({
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const getSearchTextRef = useRef(getSearchText);
+  getSearchTextRef.current = getSearchText;
+
+  useEffect(() => {
+    const validIds = new Set(data.map((d) => d.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [data]);
 
   const filtered = useMemo(() => {
-    if (!query.trim() || !getSearchText) return data;
+    const fn = getSearchTextRef.current;
+    if (!query.trim() || !fn) return data;
     const q = query.toLowerCase();
-    return data.filter((r) => getSearchText(r).toLowerCase().includes(q));
-  }, [data, query, getSearchText]);
+    return data.filter((r) => fn(r).toLowerCase().includes(q));
+  }, [data, query]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -63,7 +74,7 @@ export function DataTable<T extends { id: string }>({
     a.href = url;
     a.download = exportFilename;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

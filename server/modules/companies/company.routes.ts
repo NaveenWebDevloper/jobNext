@@ -23,7 +23,7 @@ companyRouter.get(
 companyRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const company = await companyService.getById(String(req.params.id));
+    const company = await companyService.getById(String(req.params.id), { publicView: true });
     res.json(company);
   })
 );
@@ -34,11 +34,17 @@ companyRouter.patch(
   requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
     const { companyId } = await getAuthorizedCompanyContext(req, String(req.params.id));
-    const updated = await companyService.updateCompany(companyId, req.body || {}, {
-      id: req.auth!.userId,
-      email: req.auth!.email,
-      role: req.auth!.adminSubRole || req.auth!.role,
-    });
+    const isAdmin = req.auth!.role === 'admin';
+    const updated = await companyService.updateCompany(
+      companyId,
+      req.body || {},
+      {
+        id: req.auth!.userId,
+        email: req.auth!.email,
+        role: req.auth!.adminSubRole || req.auth!.role,
+      },
+      { isAdmin }
+    );
     res.json(updated);
   })
 );

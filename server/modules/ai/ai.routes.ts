@@ -1,8 +1,47 @@
 import { GoogleGenAI, type ContentListUnion } from '@google/genai';
 import { Router } from 'express';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import { isDbConnected } from '../../core/db';
 import { env } from '../../core/env';
+import { optionalAuth } from '../../core/middleware/auth';
+import { auditService } from '../audit/audit.service';
 
 export const aiRouter = Router();
+
+const aiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: false,
+  keyGenerator: (req) => {
+    const authUserId = req.auth?.userId;
+    if (authUserId) return `user:${authUserId}`;
+    const rawIp =
+      req.ip ||
+      (Array.isArray(req.headers['x-forwarded-for'])
+        ? req.headers['x-forwarded-for'][0]
+        : req.headers['x-forwarded-for']) ||
+      req.socket?.remoteAddress;
+    return rawIp ? ipKeyGenerator(rawIp) : 'unknown';
+  },
+  message: { error: 'Too many AI requests. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+});
+
+aiRouter.use(optionalAuth, aiLimiter, async (_req, res, next) => {
+  try {
+    if (isDbConnected()) {
+      const settings = await auditService.getSettings();
+      if (settings && settings.aiEnabled === false) {
+        res.status(503).json({ error: 'AI features are temporarily disabled by the administrator.', code: 'AI_DISABLED' });
+        return;
+      }
+    }
+    next();
+  } catch {
+    next();
+  }
+});
 
 const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',

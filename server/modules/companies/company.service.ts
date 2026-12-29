@@ -49,8 +49,12 @@ export const companyService = {
     return items.map((c) => clean(c as Record<string, unknown>));
   },
 
-  async getById(id: string) {
-    const doc = await CompanyModel.findOne({ id }).lean();
+  async getById(id: string, opts?: { publicView?: boolean }) {
+    const q = CompanyModel.findOne({ id });
+    if (opts?.publicView) {
+      q.select('-teamMembers -verificationDocs -gstin -gstNumber -cin -cinNumber -pan -panNumber');
+    }
+    const doc = await q.lean();
     if (!doc) throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
     return clean(doc as Record<string, unknown>);
   },
@@ -58,10 +62,23 @@ export const companyService = {
   async updateCompany(
     id: string,
     patch: Record<string, unknown>,
-    actor: { id: string; email: string; role: string }
+    actor: { id: string; email: string; role: string },
+    opts?: { isAdmin?: boolean }
   ) {
-    const safePatch = { ...patch };
+    const safePatch: Record<string, unknown> = { ...patch };
     delete safePatch.id;
+    delete safePatch._id;
+    if (!opts?.isAdmin) {
+      // Employers cannot self-approve, self-grant credits, or override trust/featured flags
+      delete safePatch.verificationStatus;
+      delete safePatch.verificationNotes;
+      delete safePatch.trustScore;
+      delete safePatch.isFeatured;
+      delete safePatch.featuredOrder;
+      delete safePatch.jobCreditsRemaining;
+      delete safePatch.planName;
+      delete safePatch.teamMembers;
+    }
     if (safePatch.gstNumber !== undefined && safePatch.gstin === undefined) {
       safePatch.gstin = safePatch.gstNumber;
     }

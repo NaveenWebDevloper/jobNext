@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../../core/middleware/auth';
+import { requireRecruiterPermission, requireVerifiedCompany } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
 import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { JobModel } from '../jobs/job.model';
@@ -10,35 +11,53 @@ import { userService } from './user.service';
 
 export const userRouter = Router();
 
-// Candidate search for Employers & Admins
+// Candidate search for verified Employers & Admins
 userRouter.get(
   '/candidates',
   requireAuth,
   requireRole('employer', 'agency', 'admin'),
+  requireVerifiedCompany(),
+  requireRecruiterPermission('canSearchCandidates'),
   asyncHandler(async (req, res) => {
     const candidates = await userService.searchCandidates({
       q: req.query.q as string | undefined,
       district: req.query.district as string | undefined,
       skill: req.query.skill as string | undefined,
+      callerRole: req.auth!.role,
     });
     res.json(candidates);
   })
 );
 
+const profilePatchSchema = z.record(z.string(), z.unknown());
+
 // Update own seeker profile
 userRouter.patch(
   '/me/profile',
   requireAuth,
+  validateBody(profilePatchSchema),
   asyncHandler(async (req, res) => {
     const updated = await userService.updateSeekerProfile(req.auth!.userId, req.body || {});
     res.json(updated);
   })
 );
 
+const preferencesSchema = z.object({
+  language: z.enum(['en', 'te']).optional(),
+  consent: z.record(z.string(), z.unknown()).optional(),
+  consents: z.record(z.string(), z.unknown()).optional(),
+  notificationPreferences: z.record(z.string(), z.unknown()).optional(),
+  name: z.string().min(1).max(120).optional(),
+  savedJobIds: z.array(z.string()).max(200).optional(),
+  recentlyViewedJobIds: z.array(z.string()).max(50).optional(),
+  followedCompanyIds: z.array(z.string()).max(200).optional(),
+});
+
 // Update own preferences (language, consents, notificationPreferences)
 userRouter.patch(
   '/me/preferences',
   requireAuth,
+  validateBody(preferencesSchema),
   asyncHandler(async (req, res) => {
     const allowed: Record<string, unknown> = {};
     if (req.body?.language) allowed.language = req.body.language;
@@ -66,9 +85,12 @@ userRouter.patch(
         removed: Array.from(prevSaved).filter((id) => !nextSet.has(id)),
       };
     }
-    if (req.body?.resumes) allowed.resumes = req.body.resumes;
-    if (req.body?.recentlyViewedJobIds) allowed.recentlyViewedJobIds = req.body.recentlyViewedJobIds;
-    if (req.body?.followedCompanyIds) allowed.followedCompanyIds = req.body.followedCompanyIds;
+    if (Array.isArray(req.body?.recentlyViewedJobIds)) {
+      allowed.recentlyViewedJobIds = Array.from(new Set(req.body.recentlyViewedJobIds)).slice(0, 30);
+    }
+    if (Array.isArray(req.body?.followedCompanyIds)) {
+      allowed.followedCompanyIds = Array.from(new Set(req.body.followedCompanyIds)).slice(0, 100);
+    }
     const updated = await userService.updateUser(req.auth!.userId, allowed, {
       id: req.auth!.userId,
       email: req.auth!.email,
@@ -236,7 +258,7 @@ userRouter.patch(
 userRouter.post(
   '/:id/block',
   requireAuth,
-  requireRole('admin'),
+  requireAdminSubRole('super_admin'),
   asyncHandler(async (req, res) => {
     const { blocked, reason } = req.body || {};
     const updated = await userService.toggleBlock(String(req.params.id), Boolean(blocked), reason, {

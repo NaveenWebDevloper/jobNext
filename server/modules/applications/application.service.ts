@@ -46,6 +46,10 @@ export const applicationService = {
     const resumes = Array.isArray(s.resumes) ? (s.resumes as { id?: string; name?: string; isDefault?: boolean }[]) : [];
     const defaultResume = resumes.find((r) => r.isDefault) || resumes[0];
 
+    if (!['active', 'pending_review'].includes(String(j.status || 'active'))) {
+      throw new AppError('This job is no longer accepting applications.', 400, 'JOB_NOT_ACTIVE');
+    }
+
     const existing = await ApplicationModel.findOne({ jobId, seekerId }).lean();
     if (existing) {
       throw new AppError('You have already applied to this job', 409, 'ALREADY_APPLIED');
@@ -193,13 +197,13 @@ export const applicationService = {
         .sort({ postedAt: -1 })
         .limit(100)
         .lean(),
-      ApplicationModel.find({ companyId })
+      ApplicationModel.find({ companyId, ...(jobId ? { jobId } : {}) })
         .sort({ appliedAt: -1 })
         .limit(500)
         .lean(),
-      InterviewModel.find({ companyId })
+      InterviewModel.find({ companyId, ...(jobId ? { jobId } : {}) })
         .select('id applicationId jobId mode scheduledAt status outcome locationOrLink')
-        .sort({ scheduledAt: -1 })
+        .sort({ scheduledAt: 1 })
         .limit(300)
         .lean(),
     ]);
@@ -215,7 +219,7 @@ export const applicationService = {
       .map((j) => String(j.id));
     const seekerIds = Array.from(new Set(appsList.map((a) => String(a.seekerId)).filter(Boolean)));
 
-    const [seekerDocs, legacySaverDocs] = await Promise.all([
+    const [seekerDocs, legacySaverCountsAgg] = await Promise.all([
       seekerIds.length > 0
         ? UserModel.find({ id: { $in: seekerIds } })
             .select(
@@ -224,17 +228,49 @@ export const applicationService = {
             .lean()
         : [],
       jobsMissingSavedCount.length > 0
-        ? UserModel.find({ savedJobIds: { $in: jobsMissingSavedCount } })
-            .select('savedJobIds')
-            .lean()
+        ? UserModel.aggregate([
+            { $match: { savedJobIds: { $in: jobsMissingSavedCount } } },
+            { $unwind: '$savedJobIds' },
+            { $match: { savedJobIds: { $in: jobsMissingSavedCount } } },
+            { $group: { _id: '$savedJobIds', count: { $sum: 1 } } },
+          ])
         : [],
     ]);
 
     const legacySavedCounts = new Map<string, number>();
-    for (const u of legacySaverDocs as Record<string, unknown>[]) {
-      const topSaved = Array.isArray(u.savedJobIds) ? (u.savedJobIds as string[]) : [];
-      for (const jid of new Set(topSaved)) {
-        legacySavedCounts.set(jid, (legacySavedCounts.get(jid) || 0) + 1);
+    for (const row of legacySaverCountsAgg as { _id?: unknown; count?: number }[]) {
+      if (row._id) legacySavedCounts.set(String(row._id), Number(row.count || 0));
+    }
+
+    // Group applications by jobId in O(A) using a Map instead of nested O(J * A) filters
+    const appsByJob = new Map<
+      string,
+      {
+        total: number;
+        stages: {
+          applied: number;
+          viewed: number;
+          shortlisted: number;
+          interview: number;
+          selected: number;
+          rejected: number;
+        };
+      }
+    >();
+    for (const rawApp of appsList) {
+      const jId = String(rawApp.jobId || '');
+      let bucket = appsByJob.get(jId);
+      if (!bucket) {
+        bucket = {
+          total: 0,
+          stages: { applied: 0, viewed: 0, shortlisted: 0, interview: 0, selected: 0, rejected: 0 },
+        };
+        appsByJob.set(jId, bucket);
+      }
+      bucket.total += 1;
+      const st = String(rawApp.status || '');
+      if (st in bucket.stages) {
+        bucket.stages[st as keyof typeof bucket.stages] += 1;
       }
     }
 
@@ -242,21 +278,16 @@ export const applicationService = {
     const jobsSummary = jobsList.map((j) => {
       const jId = String(j.id);
       jobMap.set(jId, j);
-      const jApps = appsList.filter((a) => String(a.jobId) === jId);
+      const bucket = appsByJob.get(jId);
       const views = Number(j.viewsCount ?? j.views ?? 0);
       const savedCount =
         typeof j.savedCount === 'number'
           ? Number(j.savedCount)
           : legacySavedCounts.get(jId) || 0;
-      const appliesCount = jApps.length;
-      const stages = {
-        applied: jApps.filter((a) => a.status === 'applied').length,
-        viewed: jApps.filter((a) => a.status === 'viewed').length,
-        shortlisted: jApps.filter((a) => a.status === 'shortlisted').length,
-        interview: jApps.filter((a) => a.status === 'interview').length,
-        selected: jApps.filter((a) => a.status === 'selected').length,
-        rejected: jApps.filter((a) => a.status === 'rejected').length,
-      };
+      const appliesCount = bucket ? bucket.total : 0;
+      const stages = bucket
+        ? bucket.stages
+        : { applied: 0, viewed: 0, shortlisted: 0, interview: 0, selected: 0, rejected: 0 };
       return {
         id: jId,
         title: String(j.title || 'Untitled Role'),
@@ -286,12 +317,14 @@ export const applicationService = {
     const interviewByApp = new Map<string, Record<string, unknown>>();
     for (const iv of interviewsList) {
       const aid = String(iv.applicationId || '');
-      if (aid && !interviewByApp.has(aid)) {
+      if (!aid) continue;
+      if (iv.status === 'cancelled') continue;
+      if (!interviewByApp.has(aid)) {
         interviewByApp.set(aid, clean(iv));
       }
     }
 
-    const targetApps = jobId ? appsList.filter((a) => String(a.jobId) === jobId) : appsList;
+    const targetApps = appsList;
 
     const applications = targetApps.map((rawApp) => {
       const a = clean(rawApp);
@@ -415,8 +448,16 @@ export const applicationService = {
       };
     }
 
-    const updated = await ApplicationModel.findOneAndUpdate({ id }, updateDoc, { new: true }).lean();
-    if (!updated) throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+    const updated = await ApplicationModel.findOneAndUpdate(
+      statusChanged ? { id, status: { $ne: nextStatus } } : { id },
+      updateDoc,
+      { new: true }
+    ).lean();
+    if (!updated) {
+      const latest = await ApplicationModel.findOne({ id }).lean();
+      if (!latest) throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+      return clean(latest as Record<string, unknown>);
+    }
 
     const a = clean(updated as Record<string, unknown>);
     if (statusChanged) {
@@ -506,7 +547,7 @@ export const applicationService = {
     await Promise.all([
       changedIds.length > 0
         ? ApplicationModel.updateMany(
-            { id: { $in: changedIds } },
+            { id: { $in: changedIds }, status: { $ne: status } },
             {
               $set: {
                 status,
@@ -580,43 +621,72 @@ export const applicationService = {
   },
 
   async toggleSavedJob(userId: string, jobId: string) {
-    const user = await UserModel.findOne({ id: userId }).select('savedJobIds seekerProfile.savedJobIds').lean();
-    if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-    const u = user as Record<string, unknown>;
-    const topSaved = Array.isArray(u.savedJobIds) ? (u.savedJobIds as string[]) : [];
-    const profile = (u.seekerProfile as Record<string, unknown>) || {};
-    const legacySaved = Array.isArray(profile.savedJobIds) ? (profile.savedJobIds as string[]) : [];
-    const exists = topSaved.includes(jobId) || legacySaved.includes(jobId);
+    // Atomic conditional add; if already present, fall back to atomic pull
+    const added = await UserModel.findOneAndUpdate(
+      {
+        id: userId,
+        savedJobIds: { $ne: jobId },
+        'seekerProfile.savedJobIds': { $ne: jobId },
+      },
+      { $addToSet: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } },
+      { new: false }
+    )
+      .select('id')
+      .lean();
 
-    await Promise.all([
-      UserModel.updateOne(
-        { id: userId },
-        exists
-          ? { $pull: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } }
-          : { $addToSet: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } }
-      ),
-      exists
-        ? JobModel.updateOne({ id: jobId, savedCount: { $gt: 0 } }, { $inc: { savedCount: -1 } })
-        : JobModel.updateOne({ id: jobId }, { $inc: { savedCount: 1 } }),
-    ]);
+    if (added) {
+      await JobModel.updateOne({ id: jobId }, { $inc: { savedCount: 1 } });
+      return { saved: true };
+    }
 
-    return { saved: !exists };
+    const removed = await UserModel.findOneAndUpdate(
+      {
+        id: userId,
+        $or: [{ savedJobIds: jobId }, { 'seekerProfile.savedJobIds': jobId }],
+      },
+      { $pull: { savedJobIds: jobId, 'seekerProfile.savedJobIds': jobId } },
+      { new: false }
+    )
+      .select('id')
+      .lean();
+    if (!removed) {
+      throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+    }
+
+    await JobModel.updateOne(
+      { id: jobId, savedCount: { $gt: 0 } },
+      { $inc: { savedCount: -1 } }
+    );
+    return { saved: false };
   },
 
   async listAlerts(userId: string) {
-    const items = await JobAlertModel.find({ userId }).sort({ createdAt: -1 }).lean();
+    const items = await JobAlertModel.find({ userId }).sort({ createdAt: -1 }).limit(50).lean();
     return items.map((a) => clean(a as Record<string, unknown>));
   },
 
   async createAlert(userId: string, data: Record<string, unknown>) {
-    const id = `alert-${Date.now()}`;
-    const created = await JobAlertModel.create({
-      ...data,
+    const count = await JobAlertModel.countDocuments({ userId });
+    if (count >= 25) {
+      throw new AppError('Maximum 25 job alerts allowed per account.', 400, 'ALERT_LIMIT_REACHED');
+    }
+    const id = `alert-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const safeAlert = {
       id,
       userId,
+      title: String(data.title || 'Job Alert').slice(0, 120),
+      keywords: data.keywords ? String(data.keywords).slice(0, 200) : '',
+      district: data.district ? String(data.district).slice(0, 80) : '',
+      sector: data.sector ? String(data.sector).slice(0, 80) : '',
+      minSalary: data.minSalary !== undefined ? Number(data.minSalary) || 0 : undefined,
+      frequency: ['instant', 'daily', 'weekly'].includes(String(data.frequency))
+        ? String(data.frequency)
+        : 'daily',
+      active: data.active !== false,
       createdAt: new Date().toISOString(),
-    });
-    const alertTitle = String(data.title || 'Job Alert');
+    };
+    const created = await JobAlertModel.create(safeAlert);
+    const alertTitle = safeAlert.title;
     await notificationService.notifyUsers({
       userIds: [userId],
       eventKey: 'alert.created',
@@ -624,12 +694,12 @@ export const applicationService = {
       type: 'alert',
       soundCue: 'success',
       title: `Job Alert Active: ${alertTitle}`,
-      body: `We will notify you when matching jobs are posted (${data.frequency || 'daily'}).`,
+      body: `We will notify you when matching jobs are posted (${safeAlert.frequency}).`,
       link: '/dashboard/alerts',
       email: (user) => ({
         subject: `Job Alert Activated: ${alertTitle}`,
         heading: 'Your Job Alert Is Active',
-        bodyHtml: `<p>Hi <strong>${String(user.name || 'there')}</strong>,</p><p>Your job alert <strong>${alertTitle}</strong> (${String(data.frequency || 'daily')}) is now active.</p>`,
+        bodyHtml: `<p>Hi <strong>${String(user.name || 'there').replace(/</g, '&lt;')}</strong>,</p><p>Your job alert <strong>${alertTitle.replace(/</g, '&lt;')}</strong> (${safeAlert.frequency}) is now active.</p>`,
         ctaLabel: 'Manage Job Alerts',
         ctaUrl: `${process.env.APP_URL || 'http://localhost:3000'}/dashboard/alerts`,
       }),
@@ -637,9 +707,9 @@ export const applicationService = {
     return created.toJSON();
   },
 
-  async toggleAlert(id: string, active: boolean) {
+  async toggleAlert(id: string, userId: string, active: boolean) {
     const updated = await JobAlertModel.findOneAndUpdate(
-      { id },
+      { id, userId },
       { $set: { active } },
       { new: true }
     ).lean();
@@ -647,8 +717,9 @@ export const applicationService = {
     return clean(updated as Record<string, unknown>);
   },
 
-  async deleteAlert(id: string) {
-    await JobAlertModel.findOneAndDelete({ id });
+  async deleteAlert(id: string, userId: string) {
+    const deleted = await JobAlertModel.findOneAndDelete({ id, userId }).lean();
+    if (!deleted) throw new AppError('Alert not found', 404, 'ALERT_NOT_FOUND');
     return { ok: true };
   },
 };

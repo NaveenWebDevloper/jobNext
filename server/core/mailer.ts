@@ -66,6 +66,15 @@ function getTransporter(): Transporter | null {
   return transporter;
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export async function sendPasswordResetEmail(
   toEmail: string,
   name: string,
@@ -87,35 +96,42 @@ export async function sendPasswordResetEmail(
     };
   }
 
-  await tx.sendMail({
-    from: env.SMTP_FROM,
-    to: toEmail,
-    subject: 'Reset your JobzNext password',
-    html: `
-      <div style="background:#f4f7fb;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-        <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
-          <div style="height:5px;background:#0052CC;background-image:linear-gradient(90deg,#0044AD 0%,#0088FF 48%,#FFA800 72%,#FF5500 88%,#DC1E00 100%);"></div>
-          <div style="padding:16px 24px;border-bottom:1px solid #e2e8f0;">
-            <span style="font-size:20px;font-weight:800;letter-spacing:-0.03em;"><span style="color:#0052CC;">Jobz</span><span style="color:#FF5500;">Next</span></span>
-            <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#212B3B;margin-top:2px;">Right Career</div>
-          </div>
-          <div style="padding:24px;color:#182233;">
-            <h2 style="color:#182233;margin-top:0;">Password Reset</h2>
-            <p>Hi ${name || 'there'},</p>
-            <p>We received a request to reset your JobzNext password. Click the button below to choose a new password. This link expires in <strong>15 minutes</strong>.</p>
-            <p style="margin:24px 0;">
-              <a href="${resetUrl}" style="display:inline-block;background:#0052CC;background-image:linear-gradient(135deg,#0052CC,#0077E6);color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold;">
-                Reset Password
-              </a>
-            </p>
-            <p style="font-size:12px;color:#64748b;">If you didn't request this, you can safely ignore this email.</p>
+  const safeName = escapeHtml(name || 'there');
+  const safeResetUrl = escapeHtml(resetUrl);
+
+  try {
+    await tx.sendMail({
+      from: env.SMTP_FROM,
+      to: toEmail,
+      subject: 'Reset your JobzNext password',
+      html: `
+        <div style="background:#f4f7fb;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+          <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+            <div style="height:5px;background:#0052CC;background-image:linear-gradient(90deg,#0044AD 0%,#0088FF 48%,#FFA800 72%,#FF5500 88%,#DC1E00 100%);"></div>
+            <div style="padding:16px 24px;border-bottom:1px solid #e2e8f0;">
+              <span style="font-size:20px;font-weight:800;letter-spacing:-0.03em;"><span style="color:#0052CC;">Jobz</span><span style="color:#FF5500;">Next</span></span>
+              <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#212B3B;margin-top:2px;">Right Career</div>
+            </div>
+            <div style="padding:24px;color:#182233;">
+              <h2 style="color:#182233;margin-top:0;">Password Reset</h2>
+              <p>Hi ${safeName},</p>
+              <p>We received a request to reset your JobzNext password. Click the button below to choose a new password. This link expires in <strong>15 minutes</strong>.</p>
+              <p style="margin:24px 0;">
+                <a href="${safeResetUrl}" style="display:inline-block;background:#0052CC;background-image:linear-gradient(135deg,#0052CC,#0077E6);color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold;">
+                  Reset Password
+                </a>
+              </p>
+              <p style="font-size:12px;color:#64748b;">If you didn't request this, you can safely ignore this email.</p>
+            </div>
           </div>
         </div>
-      </div>
-    `,
-  });
-
-  return { sentViaSmtp: true };
+      `,
+    });
+    return { sentViaSmtp: true };
+  } catch (err) {
+    console.warn(`[Auth Mailer] Failed sending reset email to ${toEmail}:`, err instanceof Error ? err.message : err);
+    return { sentViaSmtp: false, skippedReason: 'smtp_send_failed' };
+  }
 }
 
 export async function sendNotificationEmail(

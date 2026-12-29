@@ -53,10 +53,32 @@ function verifyDocumentToken(token: string): { docId: string; userId: string } {
     .createHmac('sha256', env.JWT_SECRET)
     .update(`${docId}.${userId}.${expStr}`)
     .digest('hex');
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
     throw new AppError('Invalid download signature', 403, 'INVALID_SIGNATURE');
   }
   return { docId, userId };
+}
+
+function validateVaultMagicBytes(buffer: Buffer, mimeType: string): boolean {
+  if (buffer.byteLength < 4) return false;
+  if (mimeType === 'application/pdf') {
+    return buffer.subarray(0, 4).toString('ascii') === '%PDF';
+  }
+  if (mimeType === 'image/png') {
+    return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  }
+  if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return buffer[0] === 0x50 && buffer[1] === 0x4b;
+  }
+  if (mimeType === 'application/msword') {
+    return buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
+  }
+  return false;
 }
 
 // Get full candidate profile + documents metadata
@@ -202,6 +224,13 @@ candidateRouter.post(
     if (buffer.byteLength > MAX_DOC_BYTES) {
       throw new AppError('File exceeds maximum 5 MB limit.', 400, 'FILE_TOO_LARGE');
     }
+    if (!validateVaultMagicBytes(buffer, mimeType.toLowerCase())) {
+      throw new AppError(
+        'Uploaded file content does not match its declared PDF, DOC/DOCX, JPG, or PNG format.',
+        400,
+        'INVALID_FILE_SIGNATURE'
+      );
+    }
 
     const id = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const safeName = name.trim().replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -326,14 +355,16 @@ candidateRouter.get(
   '/documents/:id/signed-url',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const doc = await CandidateDocumentModel.findOne({
-      id: String(req.params.id),
-      userId: req.auth!.userId,
-    }).lean();
+    const query =
+      req.auth!.role === 'admin'
+        ? { id: String(req.params.id) }
+        : { id: String(req.params.id), userId: req.auth!.userId };
+    const doc = await CandidateDocumentModel.findOne(query).lean();
     if (!doc) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
 
+    const d = doc as Record<string, unknown>;
     const expiresAtMs = Date.now() + 5 * 60 * 1000;
-    const token = signDocumentToken(String((doc as Record<string, unknown>).id), req.auth!.userId, expiresAtMs);
+    const token = signDocumentToken(String(d.id), String(d.userId), expiresAtMs);
     res.json({
       url: `/api/v1/candidate/documents/download?token=${encodeURIComponent(token)}`,
       expiresAt: new Date(expiresAtMs).toISOString(),

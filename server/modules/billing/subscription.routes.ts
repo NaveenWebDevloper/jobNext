@@ -1,9 +1,9 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { requireAuth } from '../../core/middleware/auth';
 import { assertVerifiedCompany, getAuthorizedCompanyContext } from '../../core/middleware/companyAccess';
 import { requireAdminSubRole, requireRole } from '../../core/middleware/rbac';
-import { asyncHandler } from '../../core/middleware/validate';
-import { UserModel } from '../users/user.model';
+import { asyncHandler, validateBody } from '../../core/middleware/validate';
 import { billingService } from './billing.service';
 
 export const subscriptionRouter = Router();
@@ -18,10 +18,28 @@ subscriptionRouter.get(
   })
 );
 
+const planSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().min(1).max(60).optional(),
+  name: z.string().min(2).max(120),
+  nameTe: z.string().max(120).optional(),
+  tagline: z.string().max(240).optional(),
+  priceInr: z.number().min(0).max(500000),
+  validityDays: z.number().int().min(1).max(3650).optional(),
+  jobLimit: z.number().int().min(0).max(10000).optional(),
+  resumeUnlockCredits: z.number().int().min(0).max(100000).optional(),
+  featuredJobsLimit: z.number().int().min(0).max(1000).optional(),
+  recruiterSeats: z.number().int().min(1).max(500).optional(),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+  features: z.array(z.string()).max(30).optional(),
+});
+
 subscriptionRouter.post(
   '/plans',
   requireAuth,
   requireAdminSubRole('super_admin', 'finance'),
+  validateBody(planSchema),
   asyncHandler(async (req, res) => {
     const saved = await billingService.upsertPlan(req.body || {}, {
       id: req.auth!.userId,
@@ -36,6 +54,7 @@ subscriptionRouter.patch(
   '/plans/:id',
   requireAuth,
   requireAdminSubRole('super_admin', 'finance'),
+  validateBody(planSchema.partial()),
   asyncHandler(async (req, res) => {
     const saved = await billingService.upsertPlan(
       { ...(req.body || {}), id: String(req.params.id) },
@@ -63,15 +82,19 @@ subscriptionRouter.get(
   requireAuth,
   requireRole('employer', 'agency', 'recruiter', 'admin'),
   asyncHandler(async (req, res) => {
-    const user = await UserModel.findOne({ id: req.auth!.userId }).lean();
-    const companyId = String(
-      (req.query.companyId as string) || (user as Record<string, unknown> | null)?.companyId || ''
-    );
-    if (!companyId) {
-      res.json(null);
-      return;
+    try {
+      const { companyId } = await getAuthorizedCompanyContext(
+        req,
+        req.query.companyId as string | undefined
+      );
+      res.json(await billingService.getCompanySubscription(companyId));
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'NO_COMPANY') {
+        res.json(null);
+        return;
+      }
+      throw err;
     }
-    res.json(await billingService.getCompanySubscription(companyId));
   })
 );
 
@@ -138,6 +161,11 @@ paymentRouter.post(
   requireAuth,
   requireRole('employer', 'agency', 'admin'),
   asyncHandler(async (req, res) => {
+    let authorizedCompanyId: string | undefined;
+    if (req.auth!.role !== 'admin') {
+      const ctx = await getAuthorizedCompanyContext(req);
+      authorizedCompanyId = ctx.companyId;
+    }
     const txn = await billingService.verifyAndCapturePayment(
       {
         orderId: String(req.body?.orderId || ''),
@@ -149,6 +177,7 @@ paymentRouter.post(
         id: req.auth!.userId,
         email: req.auth!.email,
         role: req.auth!.role,
+        companyId: authorizedCompanyId,
       }
     );
     res.json(txn);
@@ -159,7 +188,8 @@ paymentRouter.post(
   '/webhook',
   asyncHandler(async (req, res) => {
     const rawBody =
-      typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+      req.rawBody ||
+      (typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
     const signature = req.headers['x-razorpay-signature'] as string | undefined;
     res.json(await billingService.handleWebhook(rawBody, signature));
   })

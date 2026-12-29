@@ -972,7 +972,7 @@ export function CandidateProfileDrawer({
                       <CheckCircle2 className="h-4 w-4 text-[var(--primary)]" /> Pipeline History (
                       {profileData?.companyApplications?.length || 0})
                     </p>
-                    <Link to="/employer/pipeline" className="text-[11px] font-semibold text-[var(--primary)] hover:underline">
+                    <Link to="/employer/candidates" className="text-[11px] font-semibold text-[var(--primary)] hover:underline">
                       Open Pipeline
                     </Link>
                   </div>

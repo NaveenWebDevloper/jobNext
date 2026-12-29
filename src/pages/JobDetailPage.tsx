@@ -305,12 +305,15 @@ export function JobDetailPage() {
     const text = `Check out this job on JobzNext: ${job.title} at ${job.companyName} in ${job.district} — ${window.location.href}`;
     const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
     navigator.clipboard?.writeText(text);
-    showToast('WhatsApp share text copied (popups avoided inside iframe).', 'info');
-    void url;
+    const win = window.open(url, '_blank', 'noopener,noreferrer');
+    showToast(win ? 'Opening WhatsApp share...' : 'WhatsApp share text copied to clipboard.', 'info');
   };
 
   const handleDownloadWalkInIcs = () => {
     if (!job.walkInDetails) return;
+    const rawDate = String(job.walkInDetails.date || new Date().toISOString().slice(0, 10)).replace(/-/g, '');
+    const startUtc = `${rawDate}T043000Z`;
+    const endUtc = `${rawDate}T113000Z`;
     const ics = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
@@ -318,16 +321,18 @@ export function JobDetailPage() {
       `SUMMARY:Walk-in Interview: ${job.title} at ${job.companyName}`,
       `LOCATION:${job.walkInDetails.venue}`,
       `DESCRIPTION:Time: ${job.walkInDetails.time}. Never pay money for a job.`,
-      'DTSTART:20261222T043000Z',
-      'DTEND:20261222T093000Z',
+      `DTSTART:${startUtc}`,
+      `DTEND:${endUtc}`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\n');
     const blob = new Blob([ics], { type: 'text/calendar' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `${job.id}-walkin.ics`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleSubmitReport = async (e: React.FormEvent) => {

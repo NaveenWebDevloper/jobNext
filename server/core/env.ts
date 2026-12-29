@@ -2,33 +2,56 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+function numEnv(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+const isProd = (process.env.NODE_ENV || 'development') === 'production';
+const jwtSecret = process.env.JWT_SECRET || 'dev-jobznext-jwt-secret-change-in-prod';
+const jwtRefreshSecret =
+  process.env.JWT_REFRESH_SECRET || 'dev-jobznext-refresh-secret-change-in-prod';
+
+if (
+  isProd &&
+  (jwtSecret === 'dev-jobznext-jwt-secret-change-in-prod' ||
+    jwtRefreshSecret === 'dev-jobznext-refresh-secret-change-in-prod')
+) {
+  console.error(
+    '[Security Warning] JWT_SECRET / JWT_REFRESH_SECRET are using development defaults in production! Set strong secrets in environment variables.'
+  );
+}
+
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
-  PORT: Number(process.env.PORT || 3000),
+  PORT: numEnv(process.env.PORT, 3000),
   MONGODB_URI: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/jobznext',
-  JWT_SECRET: process.env.JWT_SECRET || 'dev-jobznext-jwt-secret-change-in-prod',
-  JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'dev-jobznext-refresh-secret-change-in-prod',
+  JWT_SECRET: jwtSecret,
+  JWT_REFRESH_SECRET: jwtRefreshSecret,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '1d',
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || '14d',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
+  CORS_ORIGINS: process.env.CORS_ORIGINS || '',
   SMTP_HOST: process.env.SMTP_HOST || '',
-  SMTP_PORT: Number(process.env.SMTP_PORT || 587),
+  SMTP_PORT: numEnv(process.env.SMTP_PORT, 587),
   SMTP_USER: process.env.SMTP_USER || '',
   SMTP_PASS: process.env.SMTP_PASS || '',
   SMTP_FROM: process.env.SMTP_FROM || 'JobzNext <no-reply@jobznext.com>',
   APP_URL: process.env.APP_URL || 'http://localhost:3000',
   IS_VERCEL: Boolean(process.env.VERCEL),
-  MONGODB_MAX_POOL_SIZE: Number(
-    process.env.MONGODB_MAX_POOL_SIZE || (process.env.VERCEL ? 3 : 12)
+  MONGODB_MAX_POOL_SIZE: numEnv(
+    process.env.MONGODB_MAX_POOL_SIZE,
+    process.env.VERCEL ? 3 : 12
   ),
-  MONGODB_MAX_IDLE_MS: Number(
-    process.env.MONGODB_MAX_IDLE_MS || (process.env.VERCEL ? 10000 : 60000)
+  MONGODB_MAX_IDLE_MS: numEnv(
+    process.env.MONGODB_MAX_IDLE_MS,
+    process.env.VERCEL ? 10000 : 60000
   ),
   ENABLE_SOCKET_IO: process.env.ENABLE_SOCKET_IO
     ? process.env.ENABLE_SOCKET_IO === 'true'
     : !process.env.VERCEL,
-  LOG_RETENTION_DAYS: Math.max(7, Number(process.env.LOG_RETENTION_DAYS || 90)),
+  LOG_RETENTION_DAYS: Math.max(7, numEnv(process.env.LOG_RETENTION_DAYS, 90)),
   STORAGE_PROVIDER: (process.env.STORAGE_PROVIDER || 'mongo') as 'mongo' | 's3',
   S3_BUCKET: process.env.S3_BUCKET || '',
   S3_REGION: process.env.S3_REGION || 'ap-south-1',
